@@ -25,9 +25,9 @@ docker build --platform linux/amd64 --provenance=false --sbom=false -t world-mod
 label=$(docker run --rm --platform linux/amd64 --entrypoint rlmesh world-model-build \
   describe world_model_env:WorldModelLibero --label)
 echo "FROM world-model-build" | docker buildx build --platform linux/amd64 --provenance=false \
-  --sbom=false --label "$label" --output "type=image,name=$img:v1,oci-mediatypes=true" -
-docker tag "$img:v1" "$img:latest"
-docker push "$img:v1" && docker push "$img:latest"    # latest is what an untagged request runs
+  --sbom=false --label "$label" --output "type=image,name=${img}:v1,oci-mediatypes=true" -
+docker tag "${img}:v1" "${img}:latest"
+docker push "${img}:v1" && docker push "${img}:latest"    # latest is what an untagged request runs
 ```
 
 Once its probe passes, put your namespace in [`request.json`](request.json) and run SmolVLA on it:
