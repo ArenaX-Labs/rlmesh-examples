@@ -1,0 +1,5 @@
+{
+  "models": [{ "model": "prebuilt/smolvla/libero" }],
+  "tasks": [{ "taskId": "libero_10/0", "env": "your-namespace/world-model-libero", "episodes": 2 }],
+  "maxActionChunk": 16
+}
