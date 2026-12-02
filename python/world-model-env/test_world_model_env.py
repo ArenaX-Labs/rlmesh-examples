@@ -16,6 +16,7 @@ def load(path, name):
 
 wm = load(HERE / "world_model_env.py", "world_model_env")
 smolvla = load(HERE.parent / "vla-adapters/models/smolvla.py", "smolvla_spec")
+cosmos = load(HERE / "cosmos_world_model.py", "cosmos_world_model")
 
 
 class FakeWorldModel:
@@ -107,3 +108,16 @@ def test_a_failed_world_model_call_does_not_wedge_the_next_chunk():
         except RuntimeError:
             assert step % wm.CHUNK == wm.CHUNK - 1
     assert len(model.calls) == 2
+
+
+def test_config_gains_only_the_keys_it_lacks():
+    config = {"a": 1, "nested": {"x": 1}, "vae": {"_target_": "Wan", "path": "p"}}
+    defaults = {"a": 2, "b": 3, "_type": "T", "nested": {"x": 2, "y": 4}, "vae": {"other": 5}}
+    added = cosmos.fill_defaults(config, defaults)
+    assert added == ["b", "nested.y"]
+    assert config == {
+        "a": 1,
+        "b": 3,
+        "nested": {"x": 1, "y": 4},
+        "vae": {"_target_": "Wan", "path": "p"},
+    }

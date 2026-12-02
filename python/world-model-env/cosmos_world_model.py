@@ -40,12 +40,44 @@ def download():
     return run / RUN / "config.yaml", run / RUN / "checkpoints" / ITERATION, vae
 
 
+def fill_defaults(target, defaults):
+    """Add the keys `target` lacks from `defaults`, recursing into plain (non-_target_) dicts."""
+    added = []
+    for key, value in defaults.items():
+        if key.startswith("_"):
+            continue
+        if key not in target:
+            target[key] = value
+            added.append(key)
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            if "_target_" not in target[key] and "_target_" not in value:
+                added += [f"{key}.{k}" for k in fill_defaults(target[key], value)]
+    return added
+
+
+def complete_config(path):
+    """UniWAM's config.yaml is a raw training dump that predates keys the framework now reads
+    (multiview_attention, radar_tokenizer, ...); fill them from the framework's own defaults."""
+    import yaml
+    from cosmos_framework.configs.base.defaults.model_config import OmniMoTModelConfig
+    from cosmos_framework.inference.common.config import config_converter
+
+    config = yaml.safe_load(path.read_text())
+    defaults = config_converter.unstructure(OmniMoTModelConfig())
+    added = fill_defaults(config["model"]["config"], defaults)
+    print(f"world model config: filled framework defaults for {added}", flush=True)
+    completed = path.with_name("config.completed.yaml")
+    completed.write_text(yaml.safe_dump(config))
+    return completed
+
+
 class CosmosWorldModel:
     def __init__(self):
         import cosmos_framework
         from cosmos_framework.scripts import action_policy_server_libero as server
 
         config, checkpoint, vae = download()
+        config = complete_config(config)
         # The server's defaults load a gated guardrail model that screens prompts and images;
         # a world model fed by a policy has nothing to screen.
         build = server.ActionServerArgs.build_setup_overrides
