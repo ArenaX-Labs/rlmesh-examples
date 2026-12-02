@@ -29,7 +29,9 @@ class FakeWorldModel:
         self.calls.append((agentview, wrist, actions, instruction, seed))
         if self.fail:
             raise RuntimeError("out of memory")
-        frames = np.full((wm.CHUNK, 256, 256, 3), len(self.calls), dtype=np.uint8)
+        # Frame i of call c is worth 10 * c + i, so playback order is visible.
+        frames = np.zeros((wm.CHUNK, 256, 256, 3), dtype=np.uint8)
+        frames += (10 * len(self.calls) + np.arange(wm.CHUNK, dtype=np.uint8))[:, None, None, None]
         return frames, frames + 100
 
 
@@ -74,7 +76,8 @@ def test_world_model_runs_once_per_chunk_of_16_actions():
     np.testing.assert_allclose(actions[:, 0], [a[0] for a in sent])
     assert actions.shape == (wm.CHUNK, 10) and instruction == "put the bowl on the plate"
     assert seed == 3
-    assert (obs["agentview_image"] == 1).all() and (obs["robot0_eye_in_hand_image"] == 101).all()
+    # The policy sees the chunk's last frame.
+    assert (obs["agentview_image"] == 25).all() and (obs["robot0_eye_in_hand_image"] == 125).all()
     # At 5 cm per unit: 0.05 * (0 + 1 + ... + 15) / 32.
     np.testing.assert_allclose(obs["robot0_eef_pos"][0], 0.1 + 0.05 * 120 / 32, atol=1e-5)
     assert env.observation_space.contains(obs)
@@ -121,3 +124,17 @@ def test_config_gains_only_the_keys_it_lacks():
         "nested": {"x": 1, "y": 4},
         "vae": {"_target_": "Wan", "path": "p"},
     }
+
+
+def test_render_plays_back_every_generated_frame_side_by_side():
+    env, _ = make_env()
+    env.reset(options={"trial_index": 0})
+    shown = []
+    for _ in range(2 * wm.CHUNK):
+        env.step(np.zeros(7, dtype=np.float32))
+        frame = env.render()
+        assert frame.shape == (256, 512, 3)
+        shown.append((int(frame[0, 0, 0]), int(frame[0, -1, 0])))
+    # Before the first chunk lands: the start frames; then call 1's frames 10..25 in order.
+    assert shown[: wm.CHUNK - 1] == [(7, 9)] * (wm.CHUNK - 1)
+    assert shown[wm.CHUNK - 1 :] == [(10 + i, 110 + i) for i in range(wm.CHUNK)] + [(20, 120)]

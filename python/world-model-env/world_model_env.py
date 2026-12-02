@@ -56,6 +56,10 @@ def to_world_model_actions(actions):
 class WorldModelEnv:
     """One LIBERO-10 task: real start frames, world-model dynamics, no simulator."""
 
+    # render() is what Managed records as render.raw whenever a request asks for video.
+    render_mode = "rgb_array"
+    metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
+
     def __init__(self, predict, starts, instruction, max_steps):
         self.predict = predict
         self.starts = starts
@@ -77,7 +81,8 @@ class WorldModelEnv:
     def reset(self, *, seed=None, options=None):
         trial = rlmesh.trial_index(options) or 0
         agentview, wrist, state = self.starts[trial % len(self.starts)]
-        self.frames = (agentview, wrist)
+        self.frames = self.shown = (agentview, wrist)
+        self.playback = []
         self.pos = state[:3].astype(np.float64)
         self.rot = rotvec_to_matrix(state[3:6])
         self.gripper = state[6:8].astype(np.float64)
@@ -103,12 +108,17 @@ class WorldModelEnv:
             # Between calls the env repeats the last frames; run with maxActionChunk=16 so the
             # policy only looks when a fresh chunk has landed.
             self.frames = (agentview[-1], wrist[-1])
+            self.playback = list(zip(agentview, wrist))
             self.chunks += 1
+        if self.playback:
+            self.shown = self.playback.pop(0)
         # No simulator means no success check: episodes run to the step budget.
         return self._obs(), 0.0, False, self.steps >= self.max_steps, {}
 
     def render(self):
-        return self.frames[0]
+        """Both cameras side by side, playing each chunk's 16 generated frames one per step
+        (one chunk behind the policy), so a recording shows the world model's own video."""
+        return np.concatenate(self.shown, axis=1)
 
     def close(self):
         pass
