@@ -1,7 +1,7 @@
 # A CUDA base marks the image as needing an NVIDIA GPU (driver for CUDA 12.8 or newer).
 FROM nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04
-# cosmos-framework pins the uv that may sync its lock file.
-COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /bin/
+# The uv the pinned cosmos-framework release builds with; others reject its lock file.
+COPY --from=ghcr.io/astral-sh/uv:0.12.2 /uv /bin/
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg git \
         libgl1 libglib2.0-0 \
