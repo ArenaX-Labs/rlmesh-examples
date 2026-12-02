@@ -7,8 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
         libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# cosmos-framework, pinned, installed from its lock file the way its own Dockerfile does it.
-ARG COSMOS_FRAMEWORK_COMMIT=ef8a399c48c2e04d070e23d62c1287bfaa4b677b
+# cosmos-framework at the 2026-09-20 release, the last before UniWAM's checkpoint: its config.yaml
+# predates keys (radar_tokenizer) that later releases require. Installed from its lock file.
+ARG COSMOS_FRAMEWORK_COMMIT=96303bb0bdd14d9efa18f24d8ef98c7a0bfb8412
 ENV UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/uv-python
 WORKDIR /opt/cosmos-framework
 RUN git init -q && git remote add origin https://github.com/NVIDIA/cosmos-framework.git \
