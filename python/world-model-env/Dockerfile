@@ -15,10 +15,12 @@ RUN git init -q && git remote add origin https://github.com/NVIDIA/cosmos-framew
     && git fetch -q --depth 1 origin "$COSMOS_FRAMEWORK_COMMIT" && git checkout -q FETCH_HEAD \
     && uv python install \
     && uv sync --locked --no-editable --all-extras --group cu128-train \
-    && uv pip install --python .venv/bin/python "rlmesh[numpy]==0.2.0a2" \
     && rm -rf /root/.cache/uv
 ENV PATH="/opt/cosmos-framework/.venv/bin:$PATH" \
     TRITON_PTXAS_PATH=/usr/local/cuda/bin/ptxas
+# Its own layer, so moving the pin does not redo the cosmos-framework install.
+RUN uv pip install --python /opt/cosmos-framework/.venv/bin/python "rlmesh[numpy]==0.2.0a4" \
+    && rm -rf /root/.cache/uv
 
 WORKDIR /app
 COPY extract_starts.py ./
