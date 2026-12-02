@@ -19,22 +19,24 @@ smolvla = load(HERE.parent / "vla-adapters/models/smolvla.py", "smolvla_spec")
 
 
 class FakeWorldModel:
-    """Records each call and answers with frames whose value is the call count."""
+    """Records each call; answers with frames worth the call count, plus 100 for the wrist."""
 
-    def __init__(self):
-        self.calls = []
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
 
     def __call__(self, agentview, wrist, actions, instruction, *, seed):
-        self.calls.append((actions, instruction, seed))
+        self.calls.append((agentview, wrist, actions, instruction, seed))
+        if self.fail:
+            raise RuntimeError("out of memory")
         frames = np.full((wm.CHUNK, 256, 256, 3), len(self.calls), dtype=np.uint8)
-        return frames, frames
+        return frames, frames + 100
 
 
-def make_env(max_steps=40):
-    rng = np.random.default_rng(0)
+def make_env(max_steps=40, fail=False):
     state = np.array([0.1, 0.0, 0.7, np.pi, 0.0, 0.0, 0.04, -0.04], dtype=np.float32)
-    starts = [(rng.integers(0, 256, (256, 256, 3), dtype=np.uint8),) * 2 + (state,)]
-    model = FakeWorldModel()
+    agentview, wrist = np.full((256, 256, 3), 7, np.uint8), np.full((256, 256, 3), 9, np.uint8)
+    starts = [(agentview, wrist, state)]
+    model = FakeWorldModel(fail)
     return wm.WorldModelEnv(model, starts, "put the bowl on the plate", max_steps), model
 
 
@@ -60,17 +62,20 @@ def test_world_model_runs_once_per_chunk_of_16_actions():
     env, model = make_env()
     obs, _ = env.reset(seed=3, options={"trial_index": 0})
     assert env.observation_space.contains(obs)
-    action = np.array([0.5, 0, 0, 0, 0, 0, -1], dtype=np.float32)
-    for _ in range(wm.CHUNK - 1):
+    # Step i moves x by i/32 units, so the world model's actions must arrive in order.
+    sent = [np.array([i / 32, 0, 0, 0, 0, 0, -1], dtype=np.float32) for i in range(wm.CHUNK)]
+    for action in sent[:-1]:
         obs, *_ = env.step(action)
     assert not model.calls
-    obs, reward, terminated, truncated, _ = env.step(action)
-    actions, instruction, seed = model.calls[0]
+    obs, reward, terminated, truncated, _ = env.step(sent[-1])
+    agentview, wrist, actions, instruction, seed = model.calls[0]
+    assert (agentview == 7).all() and (wrist == 9).all()
+    np.testing.assert_allclose(actions[:, 0], [a[0] for a in sent])
     assert actions.shape == (wm.CHUNK, 10) and instruction == "put the bowl on the plate"
     assert seed == 3
-    assert (obs["agentview_image"] == 1).all() and (obs["robot0_eye_in_hand_image"] == 1).all()
-    # 16 steps of half a unit at 5 cm per unit.
-    np.testing.assert_allclose(obs["robot0_eef_pos"][0], 0.1 + 16 * 0.5 * 0.05, atol=1e-5)
+    assert (obs["agentview_image"] == 1).all() and (obs["robot0_eye_in_hand_image"] == 101).all()
+    # At 5 cm per unit: 0.05 * (0 + 1 + ... + 15) / 32.
+    np.testing.assert_allclose(obs["robot0_eef_pos"][0], 0.1 + 0.05 * 120 / 32, atol=1e-5)
     assert env.observation_space.contains(obs)
     assert (reward, terminated, truncated) == (0.0, False, False)
 
@@ -91,3 +96,14 @@ def test_smolvla_resolves_against_the_env_without_flipping_images():
     # The start frames are upright already; LIBERO's raw render would need "flip 180".
     explained = adapter.explain()
     assert "observation.images.image2" in explained and "flip" not in explained
+
+
+def test_a_failed_world_model_call_does_not_wedge_the_next_chunk():
+    env, model = make_env(fail=True)
+    env.reset(options={"trial_index": 0})
+    for step in range(2 * wm.CHUNK):
+        try:
+            env.step(np.zeros(7, dtype=np.float32))
+        except RuntimeError:
+            assert step % wm.CHUNK == wm.CHUNK - 1
+    assert len(model.calls) == 2

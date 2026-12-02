@@ -6,7 +6,6 @@ in forward-dynamics mode: given the first frame (third-person and wrist cameras 
 cosmos-framework the way its LIBERO policy server does, and builds a forward-dynamics batch.
 """
 
-import functools
 import json
 import os
 from pathlib import Path
@@ -81,9 +80,6 @@ class CosmosWorldModel:
         self.q01 = np.array(quantiles["q01"], dtype=np.float32)
         self.q99 = np.array(quantiles["q99"], dtype=np.float32)
 
-    def predictor(self, num_steps):
-        return functools.partial(self.predict, num_steps=num_steps)
-
     def predict(self, agentview, wrist, actions, instruction, *, seed=0, num_steps=30):
         """Two (256, 256, 3) frames and (16, 10) actions -> two (16, 256, 256, 3) frame stacks."""
         import torch
@@ -137,7 +133,8 @@ class CosmosWorldModel:
                 )
             ],
         }
-        with torch.inference_mode():
+        # One model serves every lane; the VAE keeps decode state on the instance.
+        with service._lock, torch.inference_mode():
             samples = model.generate_samples_from_batch(
                 batch, guidance=1.0, seed=[seed], num_steps=num_steps, has_negative_prompt=False
             )

@@ -95,16 +95,15 @@ class WorldModelEnv:
         self.gripper = GRIPPER_CLOSED if action[6] > 0 else GRIPPER_OPEN
         self.steps += 1
         if len(self.pending) == CHUNK:
+            # Clear first, so a failed call cannot leave the buffer past CHUNK for good.
+            actions, self.pending = to_world_model_actions(self.pending), []
             agentview, wrist = self.predict(
-                *self.frames,
-                to_world_model_actions(self.pending),
-                self.instruction,
-                seed=self.seed + self.chunks,
+                *self.frames, actions, self.instruction, seed=self.seed + self.chunks
             )
             # Between calls the env repeats the last frames; run with maxActionChunk=16 so the
             # policy only looks when a fresh chunk has landed.
             self.frames = (agentview[-1], wrist[-1])
-            self.pending, self.chunks = [], self.chunks + 1
+            self.chunks += 1
         # No simulator means no success check: episodes run to the step budget.
         return self._obs(), 0.0, False, self.steps >= self.max_steps, {}
 
@@ -134,6 +133,24 @@ def load_starts(task_id):
 
 
 _world_model = None
+
+
+def world_model():
+    """The one CosmosWorldModel of this process, loaded on first use."""
+    global _world_model
+    if _world_model is None:
+        from cosmos_world_model import CosmosWorldModel
+
+        _world_model = CosmosWorldModel()
+    return _world_model
+
+
+def has_gpu():
+    try:
+        import torch
+    except ImportError:
+        return False
+    return torch.cuda.is_available()
 
 
 class WorldModelLibero(rlmesh.EnvFactory):
@@ -178,15 +195,17 @@ class WorldModelLibero(rlmesh.EnvFactory):
             )
 
     def make(self, *, task_id=0, max_episode_steps=320, num_steps=30):
-        global _world_model
         if max_episode_steps < 1:
             raise ValueError("max_episode_steps must be at least 1")
         starts, instruction = load_starts(task_id)
         if not starts:
             raise ValueError(f"no start frames for task_id {task_id}")
-        if _world_model is None:
-            from cosmos_world_model import CosmosWorldModel
+        # Load up front on a GPU so the first chunk does not stall on the 16 GB download;
+        # `rlmesh describe` also calls make(), on a build host without one, for the spaces only.
+        if has_gpu():
+            world_model()
 
-            _world_model = CosmosWorldModel()
-        predict = _world_model.predictor(num_steps)
+        def predict(*args, **kwargs):
+            return world_model().predict(*args, num_steps=num_steps, **kwargs)
+
         return WorldModelEnv(predict, starts, instruction, max_episode_steps)

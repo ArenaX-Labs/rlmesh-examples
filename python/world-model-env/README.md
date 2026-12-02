@@ -17,9 +17,17 @@ Build and push the env image (the build bakes 50 start frames from
 ```bash
 uv run --directory python/world-model-env rlmesh login
 uv run --directory python/world-model-env rlmesh registry login     # prints your namespace
-docker build --platform linux/amd64 -t registry.rlmesh.dev/<namespace>/world-model-libero:v1 \
+img=registry.rlmesh.dev/<namespace>/world-model-libero
+# No attestations: they turn the push into an OCI index, which Managed does not take.
+docker build --platform linux/amd64 --provenance=false --sbom=false -t world-model-build \
   python/world-model-env
-docker push registry.rlmesh.dev/<namespace>/world-model-libero:v1
+# Stamp the describe label, or Managed starts the image as an rlmesh 0.1 server.
+label=$(docker run --rm --platform linux/amd64 --entrypoint rlmesh world-model-build \
+  describe world_model_env:WorldModelLibero --label)
+echo "FROM world-model-build" | docker buildx build --platform linux/amd64 --provenance=false \
+  --sbom=false --label "$label" --output "type=image,name=$img:v1,oci-mediatypes=true" -
+docker tag "$img:v1" "$img:latest"
+docker push "$img:v1" && docker push "$img:latest"    # latest is what an untagged request runs
 ```
 
 Once its probe passes, put your namespace in [`request.json`](request.json) and run SmolVLA on it:
@@ -78,6 +86,7 @@ on an amd64 machine if you can.
 - No success signal: nothing checks the task, so episodes run to `max_episode_steps` (default 320,
   20 world-model calls) and the success rate reads 0.
 - Proprio is dead-reckoned from the commands, not observed.
+- Serve one lane per GPU: each `async` lane process would load its own copy of the model.
 - The model saw only LIBERO-10's demonstrations; off-distribution actions drift, and errors compound
   over chunks.
 - Licenses: cosmos-framework and Cosmos3-Edge are OpenMDW-1.1; the UniWAM card names no license.
