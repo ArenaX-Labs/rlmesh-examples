@@ -2,6 +2,8 @@
 # Build it, then drive it against any RLMesh env with SandboxModel:
 #
 #   docker build -t my-model:latest python/byo-container/model
+#   docker build -t my-model:latest python/byo-container/model --label \
+#     "$(docker run --rm --entrypoint rlmesh my-model:latest describe entrypoint:MyPolicy --label)"
 #
 #   import rlmesh
 #   rlmesh.SandboxModel("image://my-model:latest").run(env, episodes=1)

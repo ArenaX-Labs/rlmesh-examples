@@ -6,11 +6,23 @@ image, locally as a sandbox or on RLMesh Managed.
 ## Run it
 
 ```bash
-for part in env model; do docker build -t my-$part:latest python/byo-container/$part; done
-uv run --directory python/byo-container run.py
+cd python/byo-container
+docker build -t my-env:latest env
+docker build -t my-env:latest env \
+  --label "$(docker run --rm --entrypoint rlmesh my-env:latest describe entrypoint:MyEnv --label)"
+docker build -t my-model:latest model
+docker build -t my-model:latest model \
+  --label "$(docker run --rm --entrypoint rlmesh my-model:latest describe entrypoint:MyPolicy --label)"
+uv run run.py
 ```
 
 It runs the model image against the env image and prints `episodes=2 steps=20`.
+
+Each image is built twice. A custom entrypoint (`python entrypoint.py`) does not name the class it
+serves, so the image carries its description as the `dev.rlmesh.describe` label, which RLMesh
+Managed needs to run it. `rlmesh describe MODULE:CLASS --label` prints that label. It runs inside
+the built image so that it records the image's own rlmesh and platform, and the second build adds it
+from the cache in seconds. `uv run rlmesh check-image my-env:latest` checks the result.
 
 ## The RLMesh part
 
