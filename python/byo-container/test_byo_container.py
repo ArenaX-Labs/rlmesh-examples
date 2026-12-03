@@ -5,17 +5,19 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).parent
+AMD64 = ("--platform", "linux/amd64")
 
 
 def build_labelled(docker_build, context: Path, target: str) -> str:
-    image = docker_build(context)
+    first = docker_build(context, *AMD64)
     label = subprocess.run(
-        ["docker", "run", "--rm", "--entrypoint", "rlmesh", image, "describe", target, "--label"],
+        ["docker", "run", "--rm", *AMD64, "--entrypoint", "rlmesh", first]
+        + ["describe", target, "--label"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
-    return docker_build(context, "--label", label)
+    return docker_build(context, *AMD64, "--label", label)
 
 
 @pytest.mark.docker

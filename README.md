@@ -52,7 +52,7 @@ Three steps, two commands each, from the repository root:
    one against the other.
 
    ```bash
-   for part in env model; do docker build -t my-$part:latest python/byo-container/$part; done
+   for part in env model; do docker build -t "my-${part}:latest" "python/byo-container/${part}"; done
    uv run --directory python/byo-container run.py
    ```
 

@@ -1,6 +1,8 @@
 """Run the model image against the env image, both as RLMesh sandboxes.
 
-Build both images as the README says, then: uv run run.py
+docker build -t my-env:latest env
+docker build -t my-model:latest model
+uv run run.py
 """
 
 import argparse

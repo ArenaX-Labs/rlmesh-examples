@@ -3,8 +3,7 @@
 # the tag to RLMesh Managed.
 #
 #   docker build -t my-env:latest python/byo-container/env
-#   docker build -t my-env:latest python/byo-container/env --label \
-#     "$(docker run --rm --entrypoint rlmesh my-env:latest describe entrypoint:MyEnv --label)"
+#   (for RLMesh Managed, build it labelled as the README says)
 #   python -c "import rlmesh; e=rlmesh.SandboxEnv('image://my-env:latest'); print(e.reset())"
 FROM python:3.11-slim
 
