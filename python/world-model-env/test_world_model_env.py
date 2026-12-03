@@ -138,3 +138,43 @@ def test_render_plays_back_every_generated_frame_side_by_side():
     # Before the first chunk lands: the start frames; then call 1's frames 10..25 in order.
     assert shown[: wm.CHUNK - 1] == [(7, 9)] * (wm.CHUNK - 1)
     assert shown[wm.CHUNK - 1 :] == [(10 + i, 110 + i) for i in range(wm.CHUNK)] + [(20, 120)]
+
+
+def make_batched(lanes=3, max_steps=wm.CHUNK):
+    calls = []
+
+    def predict_batch(requests):
+        calls.append(requests)
+        frames = np.full((wm.CHUNK, 256, 256, 3), len(calls), np.uint8)
+        return [(frames, frames + 100) for _ in requests]
+
+    state = np.array([0.1, 0.0, 0.7, np.pi, 0.0, 0.0, 0.04, -0.04], dtype=np.float32)
+    # Start frame k is worth k, so a lane's trial index shows in its first observation.
+    starts = [(np.full((256, 256, 3), k, np.uint8), np.full((256, 256, 3), k, np.uint8), state) for k in range(5)]
+    envs = [wm.WorldModelEnv(None, starts, "put the bowl on the plate", max_steps) for _ in range(lanes)]
+    return wm.BatchedWorldModelEnv(predict_batch, envs), calls
+
+
+def test_lanes_share_one_world_model_call_per_chunk():
+    env, calls = make_batched(lanes=3)
+    obs, _ = env.reset(seed=5)
+    assert obs["agentview_image"].shape == (3, 256, 256, 3)
+    assert [int(f[0, 0, 0]) for f in obs["agentview_image"]] == [0, 1, 2]
+    assert obs["instruction"] == ["put the bowl on the plate"] * 3
+    for _ in range(wm.CHUNK):
+        obs, rewards, terminated, truncated, _ = env.step(np.zeros((3, 7), np.float32))
+    assert len(calls) == 1 and len(calls[0]) == 3
+    assert [request[4] for request in calls[0]] == [5, 6, 7]  # each lane's own seed
+    assert (obs["agentview_image"] == 1).all() and (obs["robot0_eye_in_hand_image"] == 101).all()
+    assert truncated.tolist() == [True] * 3 and rewards.shape == (3,)
+
+
+def test_a_finished_lane_restarts_on_its_next_step_from_its_next_start():
+    env, calls = make_batched(lanes=3)
+    env.reset()
+    for _ in range(wm.CHUNK):
+        env.step(np.zeros((3, 7), np.float32))
+    obs, _, terminated, truncated, _ = env.step(np.zeros((3, 7), np.float32))
+    # NEXT_STEP autoreset: the action is dropped and lane i starts trial i + 3, start (i + 3) % 5.
+    assert [int(f[0, 0, 0]) for f in obs["agentview_image"]] == [3, 4, 0]
+    assert not truncated.any() and not terminated.any() and len(calls) == 1

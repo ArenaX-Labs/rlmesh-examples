@@ -91,6 +91,13 @@ class WorldModelEnv:
         return self._obs(), {}
 
     def step(self, action):
+        chunk = self.push(action)
+        if chunk is not None:
+            self.land(*self.predict(*self.frames, chunk, self.instruction, seed=self.seed + self.chunks))
+        return self.show()
+
+    def push(self, action):
+        """Take one action; return the 10-D chunk once 16 are in, for the world model to run."""
         action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         self.pending.append(action)
         # shortcut: the world model predicts pixels only, so proprio is dead-reckoned from the
@@ -99,17 +106,21 @@ class WorldModelEnv:
         self.rot = rotvec_to_matrix(ROT_SCALE * action[3:6]) @ self.rot
         self.gripper = GRIPPER_CLOSED if action[6] > 0 else GRIPPER_OPEN
         self.steps += 1
-        if len(self.pending) == CHUNK:
-            # Clear first, so a failed call cannot leave the buffer past CHUNK for good.
-            actions, self.pending = to_world_model_actions(self.pending), []
-            agentview, wrist = self.predict(
-                *self.frames, actions, self.instruction, seed=self.seed + self.chunks
-            )
-            # Between calls the env repeats the last frames; run with maxActionChunk=16 so the
-            # policy only looks when a fresh chunk has landed.
-            self.frames = (agentview[-1], wrist[-1])
-            self.playback = list(zip(agentview, wrist))
-            self.chunks += 1
+        if len(self.pending) < CHUNK:
+            return None
+        # Clear first, so a failed call cannot leave the buffer past CHUNK for good.
+        actions, self.pending = to_world_model_actions(self.pending), []
+        return actions
+
+    def land(self, agentview, wrist):
+        """The world model's 16 frames per camera for the chunk push() returned."""
+        # Between calls the env repeats the last frames; run with maxActionChunk=16 so the
+        # policy only looks when a fresh chunk has landed.
+        self.frames = (agentview[-1], wrist[-1])
+        self.playback = list(zip(agentview, wrist))
+        self.chunks += 1
+
+    def show(self):
         if self.playback:
             self.shown = self.playback.pop(0)
         # No simulator means no success check: episodes run to the step budget.
@@ -131,6 +142,85 @@ class WorldModelEnv:
             "robot0_eef_quat": matrix_to_quat_xyzw(self.rot),
             "robot0_gripper_qpos": self.gripper.astype(np.float32),
             "instruction": self.instruction,
+        }
+
+
+class BatchedWorldModelEnv:
+    """Several lanes served as one vector env, so every chunk that lands on the same step goes
+    to the world model as one batch: one GPU pass for N lanes instead of N in turn.
+
+    RLMesh steps a list of lanes one after another on one thread, so only a vector env can
+    batch. Lanes reset themselves when their episode ends (NEXT_STEP autoreset), and each
+    lane walks its own stride through the task's start frames.
+    """
+
+    render_mode = "rgb_array"
+    metadata = {"render_modes": ["rgb_array"], "render_fps": 20, "autoreset_mode": "NextStep"}
+
+    def __init__(self, predict_batch, lanes):
+        self.predict_batch, self.lanes = predict_batch, lanes
+        self.num_envs = len(lanes)
+        self.single_observation_space = lanes[0].observation_space
+        self.single_action_space = lanes[0].action_space
+        self.done = [False] * self.num_envs
+        self.episodes = [0] * self.num_envs
+
+    def _reset_lane(self, i):
+        trial = i + self.num_envs * self.episodes[i]
+        self.episodes[i] += 1
+        self.done[i] = False
+        return self.lanes[i].reset(seed=self.seed + trial, options={"trial_index": trial})[0]
+
+    def reset(self, *, seed=None, options=None):
+        self.seed = 0 if seed is None else int(seed)
+        self.episodes = [0] * self.num_envs
+        return self._stack([self._reset_lane(i) for i in range(self.num_envs)]), {}
+
+    def step(self, actions):
+        results, ready = [None] * self.num_envs, []
+        for i, (lane, action) in enumerate(zip(self.lanes, actions)):
+            if self.done[i]:
+                # NEXT_STEP autoreset: the step after an episode ends starts the next one.
+                results[i] = (self._reset_lane(i), 0.0, False, False)
+                continue
+            chunk = lane.push(action)
+            if chunk is not None:
+                ready.append((i, chunk))
+        if ready:
+            requests = [
+                (*self.lanes[i].frames, chunk, self.lanes[i].instruction,
+                 self.lanes[i].seed + self.lanes[i].chunks)
+                for i, chunk in ready
+            ]
+            for (i, _), frames in zip(ready, self.predict_batch(requests)):
+                self.lanes[i].land(*frames)
+        for i, lane in enumerate(self.lanes):
+            if results[i] is None:
+                obs, reward, terminated, truncated, _ = lane.show()
+                self.done[i] = terminated or truncated
+                results[i] = (obs, reward, terminated, truncated)
+        obs, rewards, terminated, truncated = zip(*results)
+        return (
+            self._stack(obs),
+            np.array(rewards, dtype=np.float32),
+            np.array(terminated),
+            np.array(truncated),
+            {},
+        )
+
+    def render(self):
+        return np.stack([lane.render() for lane in self.lanes])
+
+    def close(self):
+        pass
+
+    @staticmethod
+    def _stack(observations):
+        return {
+            key: [o[key] for o in observations]
+            if key == "instruction"
+            else np.stack([o[key] for o in observations])
+            for key in observations[0]
         }
 
 
@@ -215,7 +305,16 @@ class WorldModelLibero(rlmesh.EnvFactory):
         if has_gpu():
             world_model()
 
-        def predict(*args, **kwargs):
-            return world_model().predict(*args, num_steps=num_steps, **kwargs)
+        def predict_batch(requests):
+            return world_model().predict_batch(requests, num_steps=num_steps)
 
-        return WorldModelEnv(predict, starts, instruction, max_episode_steps)
+        def predict(agentview, wrist, actions, instruction, *, seed):
+            return predict_batch([(agentview, wrist, actions, instruction, seed)])[0]
+
+        lanes = int(os.environ.get("WORLD_MODEL_LANES", "1"))
+        if lanes == 1:
+            return WorldModelEnv(predict, starts, instruction, max_episode_steps)
+        return BatchedWorldModelEnv(
+            predict_batch,
+            [WorldModelEnv(predict, starts, instruction, max_episode_steps) for _ in range(lanes)],
+        )

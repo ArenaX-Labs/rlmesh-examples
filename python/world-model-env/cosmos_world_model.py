@@ -1,4 +1,4 @@
-"""UniWAM's action-conditioned Cosmos3-Edge world model, as a predict(frames, actions) call.
+"""UniWAM's action-conditioned Cosmos3-Edge world model, as a batched predict(frames, actions) call.
 
 The checkpoint (jiachenjiang/uniwam-libero-checkpoints, ``worldmodel_fd``) was trained on LIBERO-10
 in forward-dynamics mode: given the first frame (third-person and wrist cameras side by side) and
@@ -112,8 +112,9 @@ class CosmosWorldModel:
         self.q01 = np.array(quantiles["q01"], dtype=np.float32)
         self.q99 = np.array(quantiles["q99"], dtype=np.float32)
 
-    def predict(self, agentview, wrist, actions, instruction, *, seed=0, num_steps=30):
-        """Two (256, 256, 3) frames and (16, 10) actions -> two (16, 256, 256, 3) frame stacks."""
+    def predict_batch(self, requests, *, num_steps=30):
+        """(agentview, wrist, actions, instruction, seed) per lane, with (256, 256, 3) frames and
+        (16, 10) actions, to that lane's two (16, 256, 256, 3) frame stacks: one diffusion pass."""
         import torch
         import torch.nn.functional as F
         from cosmos_framework.data.generator.action.utils import action_processing as ap
@@ -122,58 +123,75 @@ class CosmosWorldModel:
         from cosmos_framework.utils.generator.data_utils import get_vision_data_resolution
 
         service, model = self.service, self.service.model
-        height, width = agentview.shape[0], agentview.shape[1] * 2
-        frame = torch.from_numpy(np.concatenate([agentview, wrist], axis=1)).permute(2, 0, 1)
-        pad = {"video": frame.unsqueeze(1).repeat(1, CHUNK + 1, 1, 1)}
+        height, width = requests[0][0].shape[0], requests[0][0].shape[1] * 2
         target_w, target_h = transforms.find_closest_target_size(
             height, width, get_vision_data_resolution((height, width))
         )
-        transforms.reflection_pad_to_target(pad, ["video"], True, target_w, target_h)
-        prompt = json.dumps(
-            service._prompt_json_formatter(
-                {
-                    "ai_caption": instruction,
-                    "viewpoint": "concat_view",
-                    "additional_view_description": VIEW_DESCRIPTION,
-                    "video": pad["video"],
-                    "image_size": pad["image_size"],
-                    "conditioning_fps": torch.tensor(FPS),
-                    "mode": "forward_dynamics",
-                    "action": torch.zeros((CHUNK, service.cfg.max_action_dim)),
-                    "idle_frames": torch.tensor(0),
-                }
-            )["ai_caption"]
-        )
-        # quantile normalization, as the training dataset applied it.
-        normalized = 2 * (actions - self.q01) / (self.q99 - self.q01) - 1
-        action = ap.pad_action_to_max_dim(torch.from_numpy(normalized), service.cfg.max_action_dim)
-        batch = {
-            service._input_video_key(): [[pad["video"]]],
-            **ap.make_batched_action_processing_fields(
-                ap.ActionProcessingRecord(raw_action_dim=10, action_normalizer=None), batch_size=1
-            ),
-            "action": [[action]],
-            "mode": ["forward_dynamics"],
-            "ai_caption": [prompt],
-            "prompt": [prompt],
-            "conditioning_fps": [torch.tensor(FPS)],
-            "image_size": pad["image_size"].unsqueeze(0).cuda(),
-            "domain_id": [torch.tensor(get_domain_id("libero"))],
-            "sequence_plan": [
-                transforms.build_sequence_plan_from_mode(
-                    mode="forward_dynamics", video_length=CHUNK + 1, action_length=CHUNK
+        videos, prompts, actions = [], [], []
+        for agentview, wrist, lane_actions, instruction, _ in requests:
+            frame = torch.from_numpy(np.concatenate([agentview, wrist], axis=1)).permute(2, 0, 1)
+            pad = {"video": frame.unsqueeze(1).repeat(1, CHUNK + 1, 1, 1)}
+            transforms.reflection_pad_to_target(pad, ["video"], True, target_w, target_h)
+            videos.append(pad)
+            prompts.append(
+                json.dumps(
+                    service._prompt_json_formatter(
+                        {
+                            "ai_caption": instruction,
+                            "viewpoint": "concat_view",
+                            "additional_view_description": VIEW_DESCRIPTION,
+                            "video": pad["video"],
+                            "image_size": pad["image_size"],
+                            "conditioning_fps": torch.tensor(FPS),
+                            "mode": "forward_dynamics",
+                            "action": torch.zeros((CHUNK, service.cfg.max_action_dim)),
+                            "idle_frames": torch.tensor(0),
+                        }
+                    )["ai_caption"]
                 )
-            ],
+            )
+            # quantile normalization, as the training dataset applied it.
+            normalized = 2 * (lane_actions - self.q01) / (self.q99 - self.q01) - 1
+            actions.append(
+                ap.pad_action_to_max_dim(torch.from_numpy(normalized), service.cfg.max_action_dim)
+            )
+        n = len(requests)
+        plan = transforms.build_sequence_plan_from_mode(
+            mode="forward_dynamics", video_length=CHUNK + 1, action_length=CHUNK
+        )
+        batch = {
+            service._input_video_key(): [[pad["video"]] for pad in videos],
+            **ap.make_batched_action_processing_fields(
+                ap.ActionProcessingRecord(raw_action_dim=10, action_normalizer=None), batch_size=n
+            ),
+            "action": [[action] for action in actions],
+            "mode": ["forward_dynamics"] * n,
+            "ai_caption": prompts,
+            "prompt": prompts,
+            "conditioning_fps": [torch.tensor(FPS) for _ in range(n)],
+            "image_size": torch.stack([pad["image_size"] for pad in videos]).cuda(),
+            "domain_id": [torch.tensor(get_domain_id("libero")) for _ in range(n)],
+            "sequence_plan": [plan] * n,
         }
-        # One model serves every lane; the VAE keeps decode state on the instance.
+        out = []
+        # The VAE keeps decode state on the instance, so calls stay one at a time.
         with service._lock, torch.inference_mode():
             samples = model.generate_samples_from_batch(
-                batch, guidance=1.0, seed=[seed], num_steps=num_steps, has_negative_prompt=False
+                batch,
+                guidance=1.0,
+                seed=[request[4] for request in requests],
+                num_steps=num_steps,
+                has_negative_prompt=False,
             )
-            video = model.decode(samples["vision"][0]).squeeze(0)  # (3, 17, h, w) in [-1, 1]
-            video = transforms.remove_reflection_padding(video, pad["image_size"])
-        video = F.interpolate(
-            video[:, 1:].float().permute(1, 0, 2, 3), size=(height, width), mode="bilinear"
-        )
-        frames = ((video.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
-        return frames[:, :, : width // 2], frames[:, :, width // 2 :]
+            # shortcut: decodes lane by lane; batch the VAE decode if it shows in the profile.
+            for i, pad in enumerate(videos):
+                video = model.decode(samples["vision"][i]).squeeze(0)  # (3, 17, h, w) in [-1, 1]
+                video = transforms.remove_reflection_padding(video, pad["image_size"])
+                video = F.interpolate(
+                    video[:, 1:].float().permute(1, 0, 2, 3), size=(height, width), mode="bilinear"
+                )
+                frames = (
+                    ((video.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
+                )
+                out.append((frames[:, :, : width // 2], frames[:, :, width // 2 :]))
+        return out
