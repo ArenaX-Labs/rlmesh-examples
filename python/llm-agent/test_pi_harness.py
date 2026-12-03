@@ -477,7 +477,7 @@ def test_pi_dockerfile_pins_agent_and_sdk_and_serves_harness() -> None:
     defaults = dict(re.findall(r"(?m)^ARG\s+(\w+)=[\"']?([^\s\"']+)", dockerfile))
     resolved = re.sub(r"\$\{?(\w+)\}?", lambda m: defaults.get(m[1], m[0]), dockerfile)
     assert re.search(rf"{re.escape(PI_PACKAGE)}@{re.escape(PI_VERSION)}(?=[\s\"']|$)", resolved)
-    assert "rlmesh==0.2.0a2" in resolved
+    assert "rlmesh==0.2.0a4" in resolved
     entrypoint = re.search(r"(?m)^ENTRYPOINT\s+(\[.*\])\s*$", dockerfile)
     assert entrypoint and json.loads(entrypoint[1]) == [
         "python",

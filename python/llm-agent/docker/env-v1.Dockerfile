@@ -12,7 +12,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.0 /uv /uvx /bin/
 RUN apt-get update && apt-get install -y --no-install-recommends git fonts-inter fonts-jetbrains-mono \
     && rm -rf /var/lib/apt/lists/*
 
-ARG RLMESH_VERSION=0.2.0a2
+ARG RLMESH_VERSION=0.2.0a4
 COPY requirements-v1.txt .
 # wordle-style names on PyPI are other packages, so Prime's index goes first.
 RUN uv pip install --system --no-cache \

@@ -2,17 +2,18 @@
 # Build it, then drive it against any RLMesh env with SandboxModel:
 #
 #   docker build -t my-model:latest python/byo-container/model
+#   (for RLMesh Managed, build it labelled as the README says)
 #
 #   import rlmesh
 #   rlmesh.SandboxModel("image://my-model:latest").run(env, episodes=1)
 #
-# RLMesh Managed runs the same tag. The container is driven by its own baked
-# config: SandboxModel(image://...) injects no bootstrap payload.
+# The container is driven by its own baked config: SandboxModel(image://...)
+# injects no bootstrap payload.
 FROM python:3.11-slim
 
 # Pin rlmesh to the build your host runs against (the handshake checks
 # compatibility). Add your policy's framework + weights handling here.
-ARG RLMESH_VERSION=0.2.0a2
+ARG RLMESH_VERSION=0.2.0a4
 RUN pip install --no-cache-dir "rlmesh==${RLMESH_VERSION}" "gymnasium" "numpy"
 
 WORKDIR /app

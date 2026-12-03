@@ -56,7 +56,7 @@ that provides one.
   uv pip install --python ~/libero-venv/bin/python \
     robosuite==1.4.1 mujoco==2.3.7 torch==2.5.1 bddl==1.0.1 \
     easydict gym cloudpickle imageio future matplotlib h5py termcolor tqdm pyyaml \
-    "rlmesh[numpy]==0.2.0a2"
+    "rlmesh[numpy]==0.2.0a4"
   ```
 
   `mujoco==2.3.7` because robosuite 1.4.1 breaks on MuJoCo 3, and `torch==2.5.1` because newer

@@ -6,7 +6,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 rlmesh="${RLMESH_DIR:-$here/.rlmesh}"
-ref="${RLMESH_REF:-v0.2.0-alpha.2}"
+ref="${RLMESH_REF:-v0.2.0-alpha.4}"
 build="$here/build"
 port="${PORT:-7447}"
 : "${CHRONO_DIR:?set CHRONO_DIR to a Project Chrono install prefix}"
