@@ -52,7 +52,7 @@ Three steps, two commands each, from the repository root:
    one against the other.
 
    ```bash
-   for part in env model; do docker build -t my-$part:latest python/byo-container/$part; done
+   for part in env model; do docker build -t "my-${part}:latest" "python/byo-container/${part}"; done
    uv run --directory python/byo-container run.py
    ```
 
@@ -73,6 +73,7 @@ Three steps, two commands each, from the repository root:
 | a VLA model               | [`vla-adapters`](python/vla-adapters/) (12 model × env pairings, no glue), [`isaacsim/ur10e-pick-place`](python/isaacsim/ur10e-pick-place/), [`dm-control`](python/dm-control/) (action chunks) |
 | a world model             | [`world-model-env`](python/world-model-env/) (a Cosmos3 world model as a LIBERO env, run against SmolVLA on Managed)                                                                            |
 | an LLM agent              | [`llm-agent`](python/llm-agent/) (Prime Environments Hub tasks), [`coding-agent`](python/coding-agent/) (Claude writes a robot policy as code)                                                  |
+| a full algorithm stack    | [`external-stack`](python/external-stack/) (a multi-stage stack in its own process, in lockstep with a simulator)                                                                               |
 | a real-time robot         | [`ur10e-mujoco`](python/ur10e-mujoco/) (1 kHz control, teleop takeover, MCAP recording)                                                                                                         |
 | a game engine (Unreal)    | [`unreal`](unreal/)                                                                                                                                                                             |
 | a C++ simulator           | [`cpp/chrono`](cpp/chrono/)                                                                                                                                                                     |
@@ -83,8 +84,8 @@ Three steps, two commands each, from the repository root:
 Install [`uv`](https://docs.astral.sh/uv/), and Docker for the image examples. Each example has its
 own `pyproject.toml`; `uv run --directory <example> ...` creates its environment on first use.
 
-Every example pins `rlmesh==0.2.0a2`. Use the same version in a client and the image it talks to:
-`git grep -n -e 0.2.0a2 -e v0.2.0-alpha.2` lists every pin to move together. A served env or model
+Every example pins `rlmesh==0.2.0a4`. Use the same version in a client and the image it talks to:
+`git grep -n -e 0.2.0a4 -e v0.2.0-alpha.4` lists every pin to move together. A served env or model
 listens on port 7447, so run one example at a time or pick another port.
 
 ## Tests

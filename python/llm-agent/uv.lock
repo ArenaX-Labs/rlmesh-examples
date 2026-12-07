@@ -239,7 +239,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic" },
     { name = "openai" },
-    { name = "rlmesh", specifier = "==0.2.0a2" },
+    { name = "rlmesh", specifier = "==0.2.0a4" },
 ]
 
 [[package]]
@@ -424,16 +424,16 @@ wheels = [
 
 [[package]]
 name = "rlmesh"
-version = "0.2.0a2"
+version = "0.2.0a4"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/84/b6/4e67476d4110ffcb0a7f4d36c8b8c2babf4cb601c4e418b9da1fb9218c87/rlmesh-0.2.0a2-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:281319d671324625955d8bac1972cfd5e4804f1e33d280ef4532230e8cbefd18", size = 26142668, upload-time = "2026-11-26T02:59:21.364Z" },
-    { url = "https://files.pythonhosted.org/packages/72/0e/865845e5ddb1dea6f2564e59f996bf6c8c1cd510878b3db96fc68ac71204/rlmesh-0.2.0a2-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:1cd7c829b1edfe36c2dc522904b33eb97e17c3c159e2d29d20229146b5261c43", size = 25042851, upload-time = "2026-11-26T02:59:23.595Z" },
-    { url = "https://files.pythonhosted.org/packages/94/f8/ee8eb858b3d605584c9905bbd24c29cb977c8212312cb451db5402aa14e9/rlmesh-0.2.0a2-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:5ab4961d60008f2214353b31cafa964cd24fa48785998a0f05515b79f3a89328", size = 21665641, upload-time = "2026-11-26T02:59:25.762Z" },
-    { url = "https://files.pythonhosted.org/packages/84/80/b6c4139a475a4d97546e3e9ddb44894e46ba8f80f97a9a7c7790e97f0e4f/rlmesh-0.2.0a2-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:46302e537b8a346583ba486c27532211f0e929a20f8c7fbc0980186edf6c0431", size = 26571115, upload-time = "2026-11-26T02:59:28.31Z" },
-    { url = "https://files.pythonhosted.org/packages/70/7e/9455ca38b8e98a77eb8953ae96955d516ccadabaf42ecedf02312da5c5a3/rlmesh-0.2.0a2-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:c1c63ffa2d3c057c1b809310d8a2fc6d6067103aef191e5fb26e7d139010ad31", size = 21662626, upload-time = "2026-11-26T02:59:30.639Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/92/bd1e33f2095841d7cb5c41379672b8cb5d3a0010e1586dce6e90b0320609/rlmesh-0.2.0a2-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:005783e9d06508e7ef870a7b35d207ffaa1f29e9faa1bdede45c85fa4afcf83a", size = 26566019, upload-time = "2026-11-26T02:59:33.068Z" },
-    { url = "https://files.pythonhosted.org/packages/58/6c/ddc4e2dfa38ecf88dd4d8be1587724d4db27fd5cc9048d31cc5c6e59eb01/rlmesh-0.2.0a2-cp311-abi3-win_amd64.whl", hash = "sha256:2870a0f35f0ce9906e29b8dc94fc52999c98953d940811216bcf668793c831cc", size = 25221609, upload-time = "2026-11-26T02:59:35.321Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/ba/cbf37780677631677ea7ce77616bb98cc067f8adee1a1f37296cd3903a4b/rlmesh-0.2.0a4-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:02fea9735cc2b43f1509c0a4580e514371aa709dc79c7da028de053540aae55d", size = 48032628, upload-time = "2026-11-30T17:51:17.706Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/cc/af139dba982554121522863cb16b4c5d5300d93c9b865a423dfc1589c9e7/rlmesh-0.2.0a4-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:07c73b31b9f308d1690824559378343173829756b91416c84c5692c51f440256", size = 45134066, upload-time = "2026-11-30T17:51:20.667Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/83/41833be0f413a0cb9ff55e7880d6c11644f21f50a13be77427bf9ebb03fc/rlmesh-0.2.0a4-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d3adae15d364e30477790df85cfd5e8b53a71cd111942a218566fc2763f46649", size = 21656511, upload-time = "2026-11-30T17:51:23.453Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/32/6562e15c0b1c34caac06c99ed264d329511ebf4ffe17e8c7417083724201/rlmesh-0.2.0a4-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:b43b740c59db89536d1bd40f0d0b967785e29d84fdf75bd82e0c4a864efa3579", size = 26568321, upload-time = "2026-11-30T17:51:25.827Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/42/119e6d4e8481280ef01b878eb6bde57183b02d40c255eea79722191a29b0/rlmesh-0.2.0a4-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:d4c060256b63558298a011dd826053a1286ba95b70b748c1e9020f66d8e9ca34", size = 21659431, upload-time = "2026-11-30T17:51:28.801Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/fe/4d20a825555775357c654e8412a36c993a927ca7f9a83bec7e4c1203bb73/rlmesh-0.2.0a4-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:49d10d6343da7c9090f195212e97419d3167df5321ec871134527ab6ef5b976b", size = 26558137, upload-time = "2026-11-30T17:51:30.927Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/16/536d2b706bd207780e3d2d8fa3f89e33a54f7f8a0414bc1d05937637e90d/rlmesh-0.2.0a4-cp311-abi3-win_amd64.whl", hash = "sha256:d1a18758634b15e6dafcfdc4b89143d8f052aae62bfa6328e061356d7e5e068c", size = 25252307, upload-time = "2026-11-30T17:51:32.939Z" },
 ]
 
 [[package]]

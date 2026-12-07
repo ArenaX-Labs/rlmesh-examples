@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 PYTHON_URL=https://github.com/astral-sh/python-build-standalone/releases/download/20251014/cpython-3.12.12+20251014-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
 UV_URL=https://github.com/astral-sh/uv/releases/download/0.9.5/uv-x86_64-unknown-linux-gnu.tar.gz
-RLMESH_VERSION=0.2.0a2
+RLMESH_VERSION=0.2.0a4
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/rlmesh-tb2
 ctx=$cache/context

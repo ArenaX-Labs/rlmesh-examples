@@ -11,7 +11,7 @@ COPY --from=pi /usr/local/bin/node /usr/local/bin/node
 COPY --from=pi /opt/pi /opt/pi
 
 # A base that already has this rlmesh keeps it.
-ARG RLMESH_VERSION=0.2.0a2
+ARG RLMESH_VERSION=0.2.0a4
 RUN pip install --no-cache-dir "rlmesh==${RLMESH_VERSION}"
 
 WORKDIR /app
