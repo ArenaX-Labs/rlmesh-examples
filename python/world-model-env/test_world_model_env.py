@@ -150,8 +150,13 @@ def make_batched(lanes=3, max_steps=wm.CHUNK):
 
     state = np.array([0.1, 0.0, 0.7, np.pi, 0.0, 0.0, 0.04, -0.04], dtype=np.float32)
     # Start frame k is worth k, so a lane's trial index shows in its first observation.
-    starts = [(np.full((256, 256, 3), k, np.uint8), np.full((256, 256, 3), k, np.uint8), state) for k in range(5)]
-    envs = [wm.WorldModelEnv(None, starts, "put the bowl on the plate", max_steps) for _ in range(lanes)]
+    starts = [
+        (np.full((256, 256, 3), k, np.uint8), np.full((256, 256, 3), k, np.uint8), state)
+        for k in range(5)
+    ]
+    envs = [
+        wm.WorldModelEnv(None, starts, "put the bowl on the plate", max_steps) for _ in range(lanes)
+    ]
     return wm.BatchedWorldModelEnv(predict_batch, envs), calls
 
 

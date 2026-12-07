@@ -84,12 +84,16 @@ Set `WORLD_MODEL_LANES` to serve N episodes from one GPU, with one world-model p
 per 16 actions instead of N passes in turn:
 
 ```json
-{"taskId": "libero_10/0", "env": "your-namespace/world-model-libero", "episodes": 16,
- "envVars": {"WORLD_MODEL_LANES": "8"}}
+{
+  "taskId": "libero_10/0",
+  "env": "your-namespace/world-model-libero",
+  "episodes": 16,
+  "envVars": { "WORLD_MODEL_LANES": "8" }
+}
 ```
 
-RLMesh steps a list of lanes one after another on one thread, so `BatchedWorldModelEnv` serves
-the lanes as one vector env instead, and batches every chunk that lands on the same step. Its lanes
+RLMesh steps a list of lanes one after another on one thread, so `BatchedWorldModelEnv` serves the
+lanes as one vector env instead, and batches every chunk that lands on the same step. Its lanes
 restart themselves when an episode ends (`autoreset_mode: NextStep`), each walking its own stride
 through the task's start frames, so the run cannot set per-episode seeds or trial indices.
 
@@ -104,14 +108,14 @@ on an amd64 machine if you can.
 - No success signal: nothing checks the task, so episodes run to `max_episode_steps` (default 320,
   20 world-model calls) and the success rate reads 0.
 - Proprio is dead-reckoned from the commands, not observed.
-- Batch lanes with `WORLD_MODEL_LANES`, not `RLMESH_NUM_ENVS` or `async` lanes: those step
-  lanes in turn, or load a copy of the model per lane.
+- Batch lanes with `WORLD_MODEL_LANES`, not `RLMESH_NUM_ENVS` or `async` lanes: those step lanes in
+  turn, or load a copy of the model per lane.
 - The model saw only LIBERO-10's demonstrations; off-distribution actions drift, and errors compound
   over chunks.
 - Licenses: cosmos-framework and Cosmos3-Edge are OpenMDW-1.1; the UniWAM card names no license.
 
 ## Next
 
-- Swap the world model: `CosmosWorldModel.predict_batch(requests)` is the only call the env
-  makes. Any model that maps frames and actions to frames fits there.
+- Swap the world model: `CosmosWorldModel.predict_batch(requests)` is the only call the env makes.
+  Any model that maps frames and actions to frames fits there.
 - `rlmesh describe world_model_env:WorldModelLibero` inside the image lists the ten tasks.

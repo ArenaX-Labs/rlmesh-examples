@@ -191,7 +191,12 @@ class CosmosWorldModel:
                     video[:, 1:].float().permute(1, 0, 2, 3), size=(height, width), mode="bilinear"
                 )
                 frames = (
-                    ((video.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
+                    ((video.clamp(-1, 1) + 1) * 127.5)
+                    .round()
+                    .byte()
+                    .permute(0, 2, 3, 1)
+                    .cpu()
+                    .numpy()
                 )
                 out.append((frames[:, :, : width // 2], frames[:, :, width // 2 :]))
         return out

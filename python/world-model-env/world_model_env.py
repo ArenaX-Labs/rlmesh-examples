@@ -93,7 +93,9 @@ class WorldModelEnv:
     def step(self, action):
         chunk = self.push(action)
         if chunk is not None:
-            self.land(*self.predict(*self.frames, chunk, self.instruction, seed=self.seed + self.chunks))
+            self.land(
+                *self.predict(*self.frames, chunk, self.instruction, seed=self.seed + self.chunks)
+            )
         return self.show()
 
     def push(self, action):
@@ -188,8 +190,12 @@ class BatchedWorldModelEnv:
                 ready.append((i, chunk))
         if ready:
             requests = [
-                (*self.lanes[i].frames, chunk, self.lanes[i].instruction,
-                 self.lanes[i].seed + self.lanes[i].chunks)
+                (
+                    *self.lanes[i].frames,
+                    chunk,
+                    self.lanes[i].instruction,
+                    self.lanes[i].seed + self.lanes[i].chunks,
+                )
                 for i, chunk in ready
             ]
             for (i, _), frames in zip(ready, self.predict_batch(requests)):
