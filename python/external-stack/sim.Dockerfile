@@ -1,5 +1,5 @@
 FROM python:3.11-slim
-ARG RLMESH_VERSION=0.2.0a4
+ARG RLMESH_VERSION=0.2.0a5
 RUN pip install --no-cache-dir "rlmesh[gymnasium,numpy]==${RLMESH_VERSION}"
 
 WORKDIR /app

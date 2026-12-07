@@ -24,28 +24,28 @@ The robot declares its parts once; the edge publishes them each tick and applies
 ([`run.py`](run.py)):
 
 ```python
-"arm": parts.joints(
-    UR_JOINTS,
+"arm": parts.Joints(
+    names=UR_JOINTS,
     fields=["pos", "vel", "effort"],
     hz=CONTROL_HZ,
-    command="position",
-    safe=parts.Safe.STOP,
+    command=Command.POSITION,
+    safe=Safe.STOP,
     hold_max_ms=100,
     max_action_age_ms=1000,
-    limits={"pos": [-6.283, 6.283]},
+    limits={joint: (-6.283, 6.283) for joint in UR_JOINTS},
 ),
-"wrist/ft": parts.wrench(frame="tool0", hz=CONTROL_HZ),
+"wrist/ft": parts.Wrench(frame="tool0", hz=CONTROL_HZ),
 ...
-due = robot.due("arm")
-if due is not None and isinstance(due.value, np.ndarray):
-    data.ctrl[:] = due.value
+target = arm.due()
+if isinstance(target, np.ndarray):
+    data.ctrl[:] = target
 ```
 
 The policy reads joints, a 10 ms force window and the wrist camera, and returns 12 x 1 ms chunks at
 100 Hz:
 
 ```python
-with realtime.Policy(
+with realtime.Controller(
     hz=args.replan_hz,
     inputs=policy_inputs(args),
     actions={"arm": arm_action(chunk=args.chunk)},
@@ -61,7 +61,7 @@ The operator joins at `operator` priority. Acquiring the lease pre-empts the pol
 the edge fences; releasing to the model resumes it:
 
 ```python
-with realtime.Policy(
+with realtime.Controller(
     operator_map(args), session=args.address, name="operator", priority="operator"
 ) as op:
     op.bind(ROBOT)
@@ -90,5 +90,4 @@ CPU. The wrist camera renders with EGL (`MUJOCO_GL=egl`; Mesa's llvmpipe is enou
 - [`ur10e.xml`](ur10e.xml) is derived from
   [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)'s `universal_robots_ur10e`
   (BSD-3-Clause, [`LICENSE-ur10e`](LICENSE-ur10e)); `--model` loads another MJCF with the same joint
-  names. The [real-time docs](https://github.com/ArenaX-Labs/rlmesh/blob/main/docs/realtime.md)
-  cover the session model.
+  names. The [real-time docs](https://rlmesh.dev/docs/robots/realtime/) cover the session model.

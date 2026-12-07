@@ -8,7 +8,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.0 /uv /uvx /bin/
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono \
     && rm -rf /var/lib/apt/lists/*
 
-ARG RLMESH_VERSION=0.2.0a4
+ARG RLMESH_VERSION=0.2.0a5
 COPY requirements-v0.txt overrides-v0.txt .
 # wordle on PyPI is another package, so Prime's index goes first.
 RUN uv pip install --system --no-cache \
