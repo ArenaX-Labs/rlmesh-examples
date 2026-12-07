@@ -517,16 +517,16 @@ wheels = [
 
 [[package]]
 name = "rlmesh"
-version = "0.2.0a2"
+version = "0.2.0a5"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/84/b6/4e67476d4110ffcb0a7f4d36c8b8c2babf4cb601c4e418b9da1fb9218c87/rlmesh-0.2.0a2-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:281319d671324625955d8bac1972cfd5e4804f1e33d280ef4532230e8cbefd18", size = 26142668, upload-time = "2026-11-26T02:59:21.364Z" },
-    { url = "https://files.pythonhosted.org/packages/72/0e/865845e5ddb1dea6f2564e59f996bf6c8c1cd510878b3db96fc68ac71204/rlmesh-0.2.0a2-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:1cd7c829b1edfe36c2dc522904b33eb97e17c3c159e2d29d20229146b5261c43", size = 25042851, upload-time = "2026-11-26T02:59:23.595Z" },
-    { url = "https://files.pythonhosted.org/packages/94/f8/ee8eb858b3d605584c9905bbd24c29cb977c8212312cb451db5402aa14e9/rlmesh-0.2.0a2-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:5ab4961d60008f2214353b31cafa964cd24fa48785998a0f05515b79f3a89328", size = 21665641, upload-time = "2026-11-26T02:59:25.762Z" },
-    { url = "https://files.pythonhosted.org/packages/84/80/b6c4139a475a4d97546e3e9ddb44894e46ba8f80f97a9a7c7790e97f0e4f/rlmesh-0.2.0a2-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:46302e537b8a346583ba486c27532211f0e929a20f8c7fbc0980186edf6c0431", size = 26571115, upload-time = "2026-11-26T02:59:28.31Z" },
-    { url = "https://files.pythonhosted.org/packages/70/7e/9455ca38b8e98a77eb8953ae96955d516ccadabaf42ecedf02312da5c5a3/rlmesh-0.2.0a2-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:c1c63ffa2d3c057c1b809310d8a2fc6d6067103aef191e5fb26e7d139010ad31", size = 21662626, upload-time = "2026-11-26T02:59:30.639Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/92/bd1e33f2095841d7cb5c41379672b8cb5d3a0010e1586dce6e90b0320609/rlmesh-0.2.0a2-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:005783e9d06508e7ef870a7b35d207ffaa1f29e9faa1bdede45c85fa4afcf83a", size = 26566019, upload-time = "2026-11-26T02:59:33.068Z" },
-    { url = "https://files.pythonhosted.org/packages/58/6c/ddc4e2dfa38ecf88dd4d8be1587724d4db27fd5cc9048d31cc5c6e59eb01/rlmesh-0.2.0a2-cp311-abi3-win_amd64.whl", hash = "sha256:2870a0f35f0ce9906e29b8dc94fc52999c98953d940811216bcf668793c831cc", size = 25221609, upload-time = "2026-11-26T02:59:35.321Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/05/c5bb762a3b9707438e41b4d9e10f935bec155b9d8f4aa456938f0676bfed/rlmesh-0.2.0a5-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:ff556cf06eb860810524d95485301c49f103ea57642458c6e76e17eb23e84d66", size = 50573338, upload-time = "2026-12-07T18:27:48.627Z" },
+    { url = "https://files.pythonhosted.org/packages/41/b4/dca3266ddc4018643919da34cab4aae7eaada3841522b993a28930d63301/rlmesh-0.2.0a5-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:379885c562b89241693d23fde7e69120dad878af5187571611cfc6a78a4fc428", size = 47448696, upload-time = "2026-12-07T18:27:52.045Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/a1/705c5683eb14fd6a253222d0099f1ba113acdb9a1b4a9402896e87c07d47/rlmesh-0.2.0a5-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6e33fa4a3c8daffd1ee36c7e70487d945ec4ae48ed28f9a920999ae652e8f347", size = 22662962, upload-time = "2026-12-07T18:27:54.502Z" },
+    { url = "https://files.pythonhosted.org/packages/51/0e/bfbe8680c09c154e7957901418b798a43d339f60913449831a8ac625a7a3/rlmesh-0.2.0a5-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f3e6283f052e182632fd185cb13a73fade1062e372ec1d4c76a1c4c77d1dff2b", size = 27619913, upload-time = "2026-12-07T18:27:57.065Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/dd/47c4ad377c3d62c52d393bebce57172bc708ec06820657467f8520f67250/rlmesh-0.2.0a5-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:758fefc2308795d3a20a197411374074d86e9130abe79ec24c37c33d6e546e48", size = 22661613, upload-time = "2026-12-07T18:27:59.591Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/f3/6a5f73836ee86e91cb4dbcb8685f0d68ac36cf66e448099d4fd40b41856e/rlmesh-0.2.0a5-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:f717f52f84c33ff72129c13a75af30f0f9aa3bfaad9f512abae0704eda223733", size = 27611862, upload-time = "2026-12-07T18:28:01.835Z" },
+    { url = "https://files.pythonhosted.org/packages/30/01/0ad89493efc0f8c69c663de11b73029df112274021090e2259d2669a885c/rlmesh-0.2.0a5-cp311-abi3-win_amd64.whl", hash = "sha256:e8a3c22f7e4e26a3e24bbe5f1d3a8bc0769cc056cc580c0e66d637a4f6a5b51f", size = 26102811, upload-time = "2026-12-07T18:28:04.234Z" },
 ]
 
 [package.optional-dependencies]
@@ -565,7 +565,7 @@ dev = [
     { name = "mujoco", specifier = "==3.16.0" },
     { name = "pillow" },
     { name = "pytest" },
-    { name = "rlmesh", extras = ["gymnasium", "numpy", "robot"], specifier = "==0.2.0a2" },
+    { name = "rlmesh", extras = ["gymnasium", "numpy", "robot"], specifier = "==0.2.0a5" },
     { name = "ruff" },
 ]
 

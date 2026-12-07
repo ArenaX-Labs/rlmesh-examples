@@ -84,8 +84,8 @@ Three steps, two commands each, from the repository root:
 Install [`uv`](https://docs.astral.sh/uv/), and Docker for the image examples. Each example has its
 own `pyproject.toml`; `uv run --directory <example> ...` creates its environment on first use.
 
-Every example pins `rlmesh==0.2.0a4`. Use the same version in a client and the image it talks to:
-`git grep -n -e 0.2.0a4 -e v0.2.0-alpha.4` lists every pin to move together. A served env or model
+Every example pins `rlmesh==0.2.0a5`. Use the same version in a client and the image it talks to:
+`git grep -n -e 0.2.0a5 -e v0.2.0-alpha.5` lists every pin to move together. A served env or model
 listens on port 7447, so run one example at a time or pick another port.
 
 ## Tests

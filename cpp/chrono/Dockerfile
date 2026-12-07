@@ -20,7 +20,7 @@ ARG VULKAN=OFF
 FROM rust:1.99-${DEBIAN} AS capi
 ARG TARGETARCH
 ARG PROTOC_VERSION=36.2
-ARG RLMESH_REF=v0.2.0-alpha.4
+ARG RLMESH_REF=v0.2.0-alpha.5
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \
  && case "${TARGETARCH:-amd64}" in arm64) arch=aarch_64 ;; *) arch=x86_64 ;; esac \
  && curl -fsSL -o /tmp/protoc.zip \

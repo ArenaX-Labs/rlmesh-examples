@@ -1,6 +1,6 @@
 FROM nvcr.io/nvidia/isaac-sim:6.1.0
 
-ARG RLMESH_VERSION=0.2.0a4
+ARG RLMESH_VERSION=0.2.0a5
 RUN /isaac-sim/python.sh -m pip install --no-cache-dir "rlmesh[gymnasium,numpy]==${RLMESH_VERSION}"
 
 ENV ACCEPT_EULA=Y PRIVACY_CONSENT=Y PYTHONUNBUFFERED=1 PYTHONPATH=/app \

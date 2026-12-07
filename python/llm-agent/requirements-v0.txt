@@ -1,5 +1,5 @@
 # Install from the Prime hub index; see README.md.
-rlmesh==0.2.0a4
+rlmesh==0.2.0a5
 verifiers==0.1.14
 wordle
 mastermind

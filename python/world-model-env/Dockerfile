@@ -20,7 +20,7 @@ RUN git init -q && git remote add origin https://github.com/NVIDIA/cosmos-framew
 ENV PATH="/opt/cosmos-framework/.venv/bin:$PATH" \
     TRITON_PTXAS_PATH=/usr/local/cuda/bin/ptxas
 # Its own layer, so moving the pin does not redo the cosmos-framework install.
-RUN uv pip install --python /opt/cosmos-framework/.venv/bin/python "rlmesh[numpy]==0.2.0a4" \
+RUN uv pip install --python /opt/cosmos-framework/.venv/bin/python "rlmesh[numpy]==0.2.0a5" \
     && rm -rf /root/.cache/uv
 
 WORKDIR /app

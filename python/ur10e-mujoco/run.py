@@ -5,12 +5,12 @@ Three processes over one session:
 - ``robot``: the session host, an MCAP recorder and the simulated UR10e
   (``ur10e.xml``, derived from MuJoCo Menagerie). Physics and the edge run
   at 1 kHz: each tick publishes ``arm`` (pos/vel/effort) and ``wrist/ft``,
-  asks ``robot.due("arm")`` what to apply and steps the physics. A second
+  asks the ``arm`` part's ``due()`` what to apply and steps the physics. A second
   thread renders the wrist camera offscreen at 20 Hz.
 - ``policy``: a scripted reach (a slow sweep of two joints, rate limited
   from the measured pose) that reads the joints, a 10 ms window of the
   1 kHz wrist force/torque and the wrist camera, and sends 12 x 1 ms chunks
-  at 100 Hz through ``Policy.run`` (``--policy force``, the default;
+  at 100 Hz through ``Controller.run`` (``--policy force``, the default;
   ``--policy reach`` drops the force window).
 - ``operator``: a teleop participant at ``operator`` class. ``t`` takes the
   ``arm`` lease (pre-empting the policy: the edge fences the policy's
@@ -63,7 +63,7 @@ os.environ.setdefault("LP_NUM_THREADS", "2")
 
 import numpy as np
 from rlmesh import realtime
-from rlmesh.realtime import actions, inputs, parts
+from rlmesh.realtime import Command, Safe, actions, inputs, parts
 
 HERE = Path(__file__).resolve().parent
 ROBOT = "ur10e"
@@ -86,35 +86,35 @@ MAX_SPEED = 1.0  # rad/s, policy and operator alike
 LOAD = {"v": parts.array(np.float32, 6)}
 
 
-def robot_map(args: argparse.Namespace) -> dict[str, Any]:
-    robot: dict[str, Any] = {
-        "arm": parts.joints(
-            UR_JOINTS,
+def add_parts(robot: realtime.Robot, args: argparse.Namespace) -> dict[str, realtime.Part]:
+    added = {
+        "arm": parts.Joints(
+            names=UR_JOINTS,
             fields=["pos", "vel", "effort"],
             hz=CONTROL_HZ,
-            command="position",
-            safe=parts.Safe.STOP,
+            command=Command.POSITION,
+            safe=Safe.STOP,
             hold_max_ms=100,
             max_action_age_ms=1000,
-            limits={"pos": [-6.283, 6.283]},
+            limits={joint: (-6.283, 6.283) for joint in UR_JOINTS},
         ),
-        "wrist/ft": parts.wrench(frame="tool0", hz=CONTROL_HZ),
-        "task": parts.text(),
+        "wrist/ft": parts.Wrench(frame="tool0", hz=CONTROL_HZ),
+        "task": parts.Text(),
     }
     for i in range(args.extra_streams):
-        robot[f"extra/s{i}"] = parts.custom("x/load", hz=CONTROL_HZ, fields=LOAD)
+        added[f"extra/s{i}"] = parts.Custom(kind="x/load", hz=CONTROL_HZ, fields=LOAD)
     if args.camera != "off":
         jpeg = args.camera == "jpeg"
-        robot["wrist/cam"] = parts.camera(
-            args.width,
-            args.height,
+        added["wrist/cam"] = parts.Camera(
+            width=args.width,
+            height=args.height,
             hz=args.camera_hz,
             frame="wrist_cam_optical",
             encoding="jpeg" if jpeg else None,
             quality=75 if jpeg else None,
             send="latest(max_mbps=20)" if jpeg else None,
         )
-    return robot
+    return {path: robot.add(path, part) for path, part in added.items()}
 
 
 def policy_inputs(args: argparse.Namespace) -> dict[str, Any]:
@@ -151,7 +151,7 @@ def operator_map(args: argparse.Namespace) -> dict[str, Any]:
 def arm_action(*, chunk: int, ttl_ms: float | None = None) -> dict[str, Any]:
     return actions.joints(
         "arm",
-        command="position",
+        command=Command.POSITION,
         names=UR_JOINTS,
         hz=CONTROL_HZ,
         chunk=chunk,
@@ -199,10 +199,13 @@ class Sim:
         self.qadr = [int(self.model.joint(j).qposadr[0]) for j in UR_JOINTS]
         self.dadr = [int(self.model.joint(j).dofadr[0]) for j in UR_JOINTS]
         self.substeps = max(1, round(1.0 / (self.model.opt.timestep * CONTROL_HZ)))
-        self.extras = [f"extra/s{i}" for i in range(args.extra_streams)]
         self.lock = threading.Lock()
         self.stop = threading.Event()
-        self.robot = realtime.Robot(ROBOT, robot_map(args), session=session)
+        self.robot = realtime.Robot(ROBOT, session=session)
+        self.parts = add_parts(self.robot, args)
+        self.robot.connect()
+        self.arm = self.parts["arm"]
+        self.extras = [self.parts[f"extra/s{i}"] for i in range(args.extra_streams)]
         self.ticks: list[tuple[int, int, str, int | None]] = []  # capture, late, mode, token
         self.chunks: dict[tuple[int, int], tuple[int, int, int, int]] = {}
         self.work: list[int] = []
@@ -216,7 +219,7 @@ class Sim:
         # switch interval (5 ms by default): keep the 1 kHz loop's wait short.
         sys.setswitchinterval(0.0002)
         self.robot.arm()
-        self.robot.publish("task", "sweep the arm over the table")
+        self.parts["task"].publish("sweep the arm over the table")
         self.threads = [threading.Thread(target=self._guard(self.control), name="control")]
         if self.args.camera != "off":
             self.threads.append(threading.Thread(target=self._guard(self.camera), name="camera"))
@@ -235,7 +238,8 @@ class Sim:
         return run
 
     def control(self) -> None:
-        mj, model, data, robot = self.mj, self.model, self.data, self.robot
+        mj, model, data = self.mj, self.model, self.data
+        arm, ft = self.arm, self.parts["wrist/ft"]
         arm_capture = np.zeros(RING, dtype=np.int64)
         viewer = None
         if self.args.view:
@@ -245,8 +249,7 @@ class Sim:
         tick = 0
         while not self.stop.is_set():
             capture = time.monotonic_ns()
-            seq = robot.publish(
-                "arm",
+            seq = arm.publish(
                 pos=data.qpos[self.qadr],
                 vel=data.qvel[self.dadr],
                 effort=data.qfrc_actuator[self.dadr],
@@ -254,28 +257,28 @@ class Sim:
             )
             if seq is not None:
                 arm_capture[seq % RING] = capture
-            robot.publish(
-                "wrist/ft",
+            ft.publish(
                 force=data.sensordata[0:3],
                 torque=data.sensordata[3:6],
                 capture_ns=capture,
             )
-            for path in self.extras:
-                robot.publish(path, data.sensordata, capture_ns=capture)
-            due = robot.due("arm")
+            for extra in self.extras:
+                extra.publish(data.sensordata, capture_ns=capture)
+            target = arm.due()
+            due = arm.tick
             mode, token = "idle", None
             if due is not None:
                 mode, token = due.mode, due.lease_token
-                if isinstance(due.value, np.ndarray):
-                    data.ctrl[:] = due.value
-                elif due.safe is not None:
+                if isinstance(target, np.ndarray):
+                    data.ctrl[:] = target
+                elif arm.safe:
                     data.ctrl[:] = data.qpos[self.qadr]
                 if mode == "driving" and due.received_ns is not None and due.slot_ns is not None:
                     key = (due.lease_token or 0, due.chunk_seq or 0)
-                    arm = next((r for r in due.based_on if r[0] == "arm"), None)
-                    if key not in self.chunks and arm is not None:
+                    based = next((r for r in due.based_on if r[0] == "arm"), None)
+                    if key not in self.chunks and based is not None:
                         self.chunks[key] = (
-                            int(arm_capture[arm[2] % RING]),
+                            int(arm_capture[based[2] % RING]),
                             due.received_ns,
                             due.slot_ns,
                             due.index or 0,
@@ -301,6 +304,7 @@ class Sim:
             renderer.scene.flags[getattr(mj.mjtRndFlag, flag)] = 0
         scratch = mj.MjData(model)
         rate = realtime.Rate(self.args.camera_hz)
+        cam = self.parts["wrist/cam"]
         try:
             while not self.stop.is_set():
                 with self.lock:
@@ -312,7 +316,7 @@ class Sim:
                 renderer.update_scene(scratch, camera="wrist_cam")
                 frame = renderer.render()
                 self.render_ns.append(time.monotonic_ns() - capture)
-                self.robot.publish("wrist/cam", frame, capture_ns=capture)
+                cam.publish(frame, capture_ns=capture)
                 self.frames += 1
                 rate.sleep()
         finally:
@@ -322,7 +326,7 @@ class Sim:
         self.stop.set()
         for t in self.threads:
             t.join()
-        edge = self.robot.edge_stats("arm")
+        edge = self.arm.edge_stats()
         self.robot.close()
         if self.error is not None:
             raise RuntimeError("the robot loop failed") from self.error
@@ -691,7 +695,7 @@ def run_policy(args: argparse.Namespace) -> int:
         step = MAX_SPEED * dt * np.arange(1, chunk + 1)[:, None]
         return {"arm": (q + np.clip(target - q, -step, step)).astype(np.float32)}
 
-    with realtime.Policy(
+    with realtime.Controller(
         hz=args.replan_hz,
         inputs=policy_inputs(args),
         actions={"arm": arm_action(chunk=args.chunk)},
@@ -773,7 +777,7 @@ def run_operator(args: argparse.Namespace) -> int:
     haptic = args.operator == "haptic"
     hz = CONTROL_HZ if haptic else OPERATOR_HZ
     length = 1 if haptic else OPERATOR_CHUNK
-    with realtime.Policy(
+    with realtime.Controller(
         operator_map(args), session=args.address, name="operator", priority="operator"
     ) as op:
         op.bind(ROBOT)

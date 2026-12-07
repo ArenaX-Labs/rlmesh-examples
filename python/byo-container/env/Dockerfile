@@ -9,7 +9,7 @@ FROM python:3.11-slim
 
 # Pin rlmesh to the build your host runs against. Add your env's own
 # dependencies here too.
-ARG RLMESH_VERSION=0.2.0a4
+ARG RLMESH_VERSION=0.2.0a5
 RUN pip install --no-cache-dir "rlmesh==${RLMESH_VERSION}" "gymnasium"
 
 WORKDIR /app
