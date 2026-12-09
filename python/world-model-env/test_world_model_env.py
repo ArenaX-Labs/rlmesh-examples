@@ -197,8 +197,14 @@ def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(wm, "STARTS_PATH", str(tmp_path / "starts.npz"))
     monkeypatch.setattr(wm, "has_gpu", lambda: False)
+    monkeypatch.delenv("WORLD_MODEL_LANES", raising=False)
     env = wm.WorldModelLibero().make(
-        task_id=0, max_episode_steps=720, wait_steps=0, settle_gripper=0.0, init_states=False
+        task_id=0,
+        max_episode_steps=720,
+        action_type="delta",
+        wait_steps=0,
+        settle_gripper=0.0,
+        init_states=False,
     )
     assert env.max_steps == 720
     # A model that binds LIBERO's absolute actions is refused, never run on deltas.

@@ -295,17 +295,17 @@ class WorldModelLibero(rlmesh.EnvFactory):
             description="LIBERO's OSC delta, the only actions the world model was trained on.",
         ),
         rlmesh.Param(
-            "wait_steps", type="int", description="Accepted and unused: no physics to settle."
+            "wait_steps", type="int", description="Accepted and unused. No physics to settle."
         ),
         rlmesh.Param(
             "settle_gripper",
             type="float",
-            description="Accepted and unused: no physics to settle.",
+            description="Accepted and unused. No physics to settle.",
         ),
         rlmesh.Param(
             "init_states",
             type="bool",
-            description="Accepted and unused: every episode starts from a demonstration frame.",
+            description="Accepted and unused. Every episode starts from a demonstration frame.",
         ),
     )
 
