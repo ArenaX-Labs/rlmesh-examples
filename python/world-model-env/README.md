@@ -16,33 +16,29 @@ license text. Check its terms before you use it. See [Licenses](#licenses) for t
 
 ## Run it
 
-Sign in, then publish the environment image from [`rlmesh.toml`](rlmesh.toml):
+Run the commands from this folder. Sign in, then publish the environment image:
 
 ```bash
-uv run --directory python/world-model-env rlmesh login
-uv run --directory python/world-model-env rlmesh registry login     # prints your namespace
-uv run --directory python/world-model-env rlmesh registry publish \
-  registry.rlmesh.dev/<namespace>/world-model-libero:v1 --channel latest
+uv run rlmesh login
+uv run rlmesh registry login     # prints your namespace
+uv run rlmesh registry publish registry.rlmesh.dev/<namespace>/world-model-libero:v1 --channel latest
 ```
 
-`publish` builds the [`Dockerfile`](Dockerfile) for `linux/amd64` with `docker buildx` and describes
-the build without network. It pushes the build as `world-model-libero:v1-default`, with the package
-label that `rlmesh.toml` renders and the describe label. It then publishes `v1` as an image index of
-that build and points `latest` at it, which is what a request without a tag runs. Add
-`--dry-run --json` to print the labels without building or pushing anything.
+`publish` builds the [`Dockerfile`](Dockerfile) for `linux/amd64`, stamps the labels from
+[`rlmesh.toml`](rlmesh.toml), and pushes `v1` with `latest` pointing at it. `latest` is what a
+request without a tag runs. The build bakes in 50 start frames from
+[`nvidia/LIBERO_LeRobot_v3`](https://huggingface.co/datasets/nvidia/LIBERO_LeRobot_v3) and the
+Cosmos3-Edge processor files (35 MB), both at pinned revisions.
 
-The build downloads two things, each at a pinned revision: the Cosmos3-Edge processor files (35 MB)
-and 50 start frames from
-[`nvidia/LIBERO_LeRobot_v3`](https://huggingface.co/datasets/nvidia/LIBERO_LeRobot_v3). The image
-holds no weights. The checkpoint (13.5 GB) and the Wan2.2 VAE (2.8 GB), about 16 GB together, are
-the `inputArtifacts` in `rlmesh.toml`, each at a pinned revision. On RLMesh Managed they come from
-the checkpoint store, and the environment reads them under `/rlmesh/checkpoints`. The image runs
-with the Hugging Face Hub offline, so nothing is downloaded when the environment starts.
+The image holds no weights. The checkpoint (13.5 GB) and the Wan2.2 VAE (2.8 GB) are the
+`inputArtifacts` in `rlmesh.toml`, each at a pinned revision. RLMesh Managed puts them in the
+checkpoint store, and the environment reads them under `/rlmesh/checkpoints` with the Hugging Face
+Hub offline.
 
 Once its probe passes, put your namespace in [`request.json`](request.json) and run SmolVLA on it:
 
 ```bash
-uv run --directory python/world-model-env rlmesh eval submit request.json --wait
+uv run rlmesh eval submit request.json --wait
 ```
 
 The request records three videos for each episode:
@@ -60,16 +56,15 @@ episode's trial index picks one of that task's five start frames.
 
 ### Weights for a local run
 
-To run the image on your own GPU, download the two weight repos at their pinned revisions into a
-directory, and mount that directory at `/rlmesh/checkpoints`:
+To run the image on your own GPU, download the weights and mount the directory at
+`/rlmesh/checkpoints`:
 
 ```bash
-uv run --directory python/world-model-env --with huggingface_hub \
-  python weights.py checkpoints ~/rlmesh-checkpoints
+uv run --with huggingface_hub python weights.py checkpoints ~/rlmesh-checkpoints
 ```
 
-When a file is missing, the environment stops at start with an error that names every missing file.
-`WORLD_MODEL_STORE` names another directory to read the weights from.
+A start with a file missing fails with an error that names each one. `WORLD_MODEL_STORE` names
+another directory to read the weights from.
 
 ## The RLMesh part
 

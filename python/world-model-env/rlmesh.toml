@@ -1,20 +1,15 @@
-# What `rlmesh registry publish` builds from the Dockerfile here and writes into the image's
-# dev.rlmesh.package label.
 name = "world-model-libero"
 description = "LIBERO-10 with an action-conditioned world model in place of the simulator."
-# Pairs the environment with every model that declares it runs on `libero`.
 gymId = "libero"
 requiresEpisodeCap = true
 resetOptions = ["trial_index"]
 
-# A run used 3.1 CPUs, 7.4 GiB of memory and 11.6 GiB of VRAM. Memory is also the container's
-# limit, so it has room above that for loading the checkpoint.
+# Memory is also the container's limit.
 [resources]
 cpu = "4"
 memory = "12Gi"
 vram = "12Gi"
 
-# The weights, at the revisions weights.py names, downloaded into the checkpoint store.
 [[inputArtifacts]]
 name = "uniwam-libero-checkpoints"
 uri = "hf://model/jiachenjiang/uniwam-libero-checkpoints?revision=1d073d9e6ea8728f90fa08159475067068253317"

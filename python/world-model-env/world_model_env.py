@@ -33,11 +33,8 @@ def rotvec_to_matrix(rotvec):
 
 
 def rotvec_to_quat_xyzw(rotvec):
-    """An axis-angle vector to a quaternion, (axis * sin(angle / 2), cos(angle / 2)).
-
-    Built from the vector, not from a matrix, so w keeps its sign: rlmesh reads a quaternion back
-    as axis-angle with 2 * atan2(|xyz|, w), and a demonstration rotation past pi stays past pi.
-    """
+    """An axis-angle vector to an xyzw quaternion. w keeps its sign, so a rotation past pi is
+    reported past pi."""
     rotvec = np.asarray(rotvec, dtype=np.float64)
     angle = float(np.linalg.norm(rotvec))
     if angle < 1e-12:
@@ -59,10 +56,9 @@ def quat_multiply(a, b):
 
 
 def to_world_model_actions(actions):
-    """LIBERO's 7-D commands to the world model's 10-D ones: [dpos, rot6d, gripper in 0..1].
+    """LIBERO's 7-D commands to the world model's 10-D ones: [dpos, rot6d, gripper].
 
-    rot6d is the rotation matrix's first two columns. The gripper is binary, as in training:
-    1 for open, 0 for closed, with LIBERO's command closing above 0.
+    rot6d is the rotation matrix's first two columns. The gripper is 1 for open and 0 for closed.
     """
     out = np.empty((len(actions), 10), dtype=np.float32)
     for i, action in enumerate(actions):
@@ -126,8 +122,6 @@ class WorldModelEnv:
         # commands; read it from the predicted frames if a policy leans on it.
         self.pos = self.pos + POS_SCALE * action[:3]
         quat = quat_multiply(rotvec_to_quat_xyzw(ROT_SCALE * action[3:6]), self.quat)
-        # Multiplying by a small step keeps the quaternion's sign, so the reported axis-angle does
-        # not jump between angle and 2 pi - angle.
         self.quat = quat / np.linalg.norm(quat)
         self.gripper = GRIPPER_CLOSED if action[6] > 0 else GRIPPER_OPEN
         self.steps += 1
@@ -220,8 +214,7 @@ class WorldModelLibero(rlmesh.EnvFactory):
         ),
     )
     reset_options = ("trial_index",)
-    # No simulator, so no horizon of its own: the paired model's LIBERO budget is the episode's
-    # (`max_episode_steps`), and a run that binds none is refused before its first reset.
+    # No simulator means no horizon: the model's step budget is the episode's.
     requires_episode_cap = True
 
     params = rlmesh.ParamSpec(
@@ -281,8 +274,7 @@ class WorldModelLibero(rlmesh.EnvFactory):
         starts, instruction = load_starts(task_id)
         if not starts:
             raise ValueError(f"no start frames for task_id {task_id}")
-        # Load up front on a GPU so the first chunk does not stall on loading the model;
-        # `rlmesh describe` also calls make(), on a build host without one, for the spaces only.
+        # `rlmesh describe` also calls make(), on a build host without a GPU, for the spaces only.
         if has_gpu():
             world_model()
 

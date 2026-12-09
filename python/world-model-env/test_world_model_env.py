@@ -59,7 +59,6 @@ def test_actions_convert_to_rot6d_and_a_zero_to_one_gripper():
 
 
 def test_the_gripper_is_binary_as_in_training():
-    # LIBERO closes above 0, like the dead-reckoned finger positions; training saw only 0 and 1.
     commands = [-1.0, -0.3, 0.0, 0.2, 1.0]
     actions = np.array([[0, 0, 0, 0, 0, 0, g] for g in commands])
     assert wm.to_world_model_actions(actions)[:, 9].tolist() == [1.0, 1.0, 1.0, 0.0, 0.0]
@@ -95,7 +94,6 @@ def adapter_state(env, obs):
 
 
 def test_a_start_past_pi_reaches_the_model_as_the_demonstration_rotation():
-    # A baked LIBERO-10 start: its rotation's norm is just above pi.
     demo = np.array([3.141, 0.002, -0.09])
     assert np.linalg.norm(demo) > np.pi
     env, _ = make_env(rotvec=demo)
@@ -104,7 +102,6 @@ def test_a_start_past_pi_reaches_the_model_as_the_demonstration_rotation():
 
 
 def test_the_quaternion_sign_stays_continuous_through_pi():
-    # Start 0.05 rad short of pi about x and turn on about x in steps of 0.01 rad, past pi.
     env, _ = make_env(rotvec=(np.pi - 0.05, 0.0, 0.0))
     obs, _ = env.reset(options={"trial_index": 0})
     quats, angles = [obs["robot0_eef_quat"]], [adapter_state(env, obs)[3]]
@@ -114,7 +111,6 @@ def test_the_quaternion_sign_stays_continuous_through_pi():
         quats.append(obs["robot0_eef_quat"])
         angles.append(adapter_state(env, obs)[3])
     assert all(np.dot(a, b) > 0 for a, b in zip(quats, quats[1:]))
-    # The x rotation rlmesh reports climbs steadily past pi instead of jumping to its negation.
     np.testing.assert_allclose(np.diff(angles), 0.01, atol=1e-4)
     assert angles[-1] > np.pi
 
@@ -240,7 +236,6 @@ def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
     # A model that binds LIBERO's absolute actions is refused, never run on deltas.
     action_type = next(p for p in wm.WorldModelLibero.params.params if p.name == "action_type")
     assert action_type.choices == ("delta",)
-    # The episode's budget is always the paired model's; a run that binds none is refused.
     assert wm.WorldModelLibero.requires_episode_cap
 
 

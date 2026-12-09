@@ -1,14 +1,7 @@
-"""Where the world model's files are, each at a pinned revision.
+"""The world model's files, each at a pinned revision.
 
-The checkpoint (13.5 GB) and the Wan2.2 VAE (2.8 GB) are read from the checkpoint store, mounted at
-/rlmesh/checkpoints. On RLMesh Managed the platform fills it from rlmesh.toml's inputArtifacts; for
-a local run, download them into a directory and mount it there:
-
-    python weights.py checkpoints ~/rlmesh-checkpoints
-
-The processor files (35 MB) are baked into the image when it is built:
-
-    python weights.py processor
+python weights.py checkpoints DIR   # the checkpoint and the VAE (16 GB), to mount at the store
+python weights.py processor         # the processor files (35 MB), at image build
 """
 
 import os
@@ -17,8 +10,6 @@ from pathlib import Path
 
 STORE = Path(os.environ.get("WORLD_MODEL_STORE", "/rlmesh/checkpoints"))
 
-# UniWAM's forward-dynamics run at its last iteration: a PyTorch distributed checkpoint and the
-# config it was trained with.
 CHECKPOINT_REPO = "jiachenjiang/uniwam-libero-checkpoints"
 CHECKPOINT_REVISION = "1d073d9e6ea8728f90fa08159475067068253317"
 RUN, ITERATION = "worldmodel_fd", "iter_000009000"
@@ -28,11 +19,9 @@ VAE_REPO = "Wan-AI/Wan2.2-TI2V-5B"
 VAE_REVISION = "921dbaf3f1674a56f47e83fb80a34bac8a8f203e"
 VAE_FILE = "Wan2.2_VAE.pth"
 
-# The tokenizer and processor files. The checkpoint's config names this repo at `main`, which
-# cosmos-framework would download when the model loads; the image holds a pinned copy instead.
+# The checkpoint's config names this repo at `main`; the image holds this revision instead.
 PROCESSOR_REPO = "nvidia/Cosmos3-Edge"
 PROCESSOR_REVISION = "6afc1256321c3a8e623d89be3bc5117a1e90f96b"
-# The files cosmos-framework takes for a processor.
 PROCESSOR_FILES = ["*.json", "*.jinja", "merges.txt", "vocab.json"]
 PROCESSOR = Path("/app/processor")
 
@@ -49,7 +38,6 @@ REQUIRED = [
 
 
 def check():
-    """Fail at start, naming every file that is not where the world model reads it."""
     missing = [str(path) for path in REQUIRED if not path.is_file()]
     if missing:
         raise FileNotFoundError(
@@ -61,7 +49,6 @@ def check():
 
 
 def download_checkpoints(root):
-    """The checkpoint and the VAE (16 GB), laid out as the store holds them."""
     from huggingface_hub import snapshot_download
 
     root = Path(root).expanduser()
@@ -77,7 +64,6 @@ def download_checkpoints(root):
 
 
 def download_processor():
-    """The processor files (35 MB), at build time."""
     from huggingface_hub import snapshot_download
 
     snapshot_download(

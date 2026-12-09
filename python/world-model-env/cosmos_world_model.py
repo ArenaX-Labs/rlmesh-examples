@@ -38,7 +38,7 @@ def fill_defaults(target, defaults):
 
 
 def use_local_processor(config, processor):
-    """Point the model's tokenizer node at `processor`, a directory, instead of a Hub repo."""
+    """Point the model's tokenizer at `processor`, a directory, instead of a Hub repo."""
     tokenizer = config["model"]["config"]["vlm_config"]["tokenizer"]
     if tokenizer.get("_target_") != PROCESSOR_TARGET:
         raise ValueError(
@@ -52,9 +52,8 @@ def use_local_processor(config, processor):
 
 def complete_config(path, processor):
     """UniWAM's config.yaml is a raw training dump that predates keys the framework now reads
-    (multiview_attention, radar_tokenizer, ...); fill them from the framework's own defaults. It
-    also names the processor at the Hub's `main`; point it at `processor`, the pinned copy in the
-    image. The completed config goes to a temporary directory: the checkpoint store is read-only."""
+    (multiview_attention, radar_tokenizer, ...); fill them from the framework's own defaults. The
+    result is written to a temporary directory, because the checkpoint store is read-only."""
     import yaml
     from cosmos_framework.configs.base.defaults.model_config import OmniMoTModelConfig
     from cosmos_framework.inference.common.config import config_converter
