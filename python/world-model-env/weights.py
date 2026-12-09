@@ -1,23 +1,25 @@
-"""The world model's files, each at a pinned revision.
+"""The world model's files. The checkpoint and the VAE are rlmesh.toml's inputArtifacts.
 
-python weights.py checkpoints DIR   # the checkpoint and the VAE (16 GB), to mount at the store
+python weights.py checkpoints DIR   # download both (16 GB), to mount at /rlmesh/checkpoints
 python weights.py processor         # the processor files (35 MB), at image build
 """
 
-import os
 import sys
+import tomllib
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-STORE = Path(os.environ.get("WORLD_MODEL_STORE", "/rlmesh/checkpoints"))
-
-CHECKPOINT_REPO = "jiachenjiang/uniwam-libero-checkpoints"
-CHECKPOINT_REVISION = "1d073d9e6ea8728f90fa08159475067068253317"
-RUN, ITERATION = "worldmodel_fd", "iter_000009000"
-CHECKPOINT_FILES = [f"{RUN}/config.yaml", f"{RUN}/checkpoints/{ITERATION}/model/*"]
-
-VAE_REPO = "Wan-AI/Wan2.2-TI2V-5B"
-VAE_REVISION = "921dbaf3f1674a56f47e83fb80a34bac8a8f203e"
-VAE_FILE = "Wan2.2_VAE.pth"
+STORE = Path("/rlmesh/checkpoints")
+ARTIFACTS = {
+    artifact["name"]: artifact
+    for artifact in tomllib.loads(Path(__file__).with_name("rlmesh.toml").read_text())[
+        "inputArtifacts"
+    ]
+}
+RUN = Path(ARTIFACTS["uniwam-libero-checkpoints"]["targetPath"]) / "worldmodel_fd"
+CONFIG = RUN / "config.yaml"
+CHECKPOINT = RUN / "checkpoints/iter_000009000"
+VAE = Path(ARTIFACTS["wan2-2-vae"]["targetPath"]) / "Wan2.2_VAE.pth"
 
 # The checkpoint's config names this repo at `main`; the image holds this revision instead.
 PROCESSOR_REPO = "nvidia/Cosmos3-Edge"
@@ -25,9 +27,6 @@ PROCESSOR_REVISION = "6afc1256321c3a8e623d89be3bc5117a1e90f96b"
 PROCESSOR_FILES = ["*.json", "*.jinja", "merges.txt", "vocab.json"]
 PROCESSOR = Path("/app/processor")
 
-CONFIG = STORE / CHECKPOINT_REPO / RUN / "config.yaml"
-CHECKPOINT = STORE / CHECKPOINT_REPO / RUN / "checkpoints" / ITERATION
-VAE = STORE / VAE_REPO / VAE_FILE
 REQUIRED = [
     CONFIG,
     CHECKPOINT / "model/.metadata",
@@ -51,16 +50,14 @@ def check():
 def download_checkpoints(root):
     from huggingface_hub import snapshot_download
 
-    root = Path(root).expanduser()
-    snapshot_download(
-        CHECKPOINT_REPO,
-        revision=CHECKPOINT_REVISION,
-        allow_patterns=CHECKPOINT_FILES,
-        local_dir=root / CHECKPOINT_REPO,
-    )
-    snapshot_download(
-        VAE_REPO, revision=VAE_REVISION, allow_patterns=[VAE_FILE], local_dir=root / VAE_REPO
-    )
+    for artifact in ARTIFACTS.values():
+        uri = urlsplit(artifact["uri"])
+        snapshot_download(
+            uri.path.strip("/"),
+            revision=parse_qs(uri.query)["revision"][0],
+            allow_patterns=artifact["include"],
+            local_dir=Path(root).expanduser() / Path(artifact["targetPath"]).relative_to(STORE),
+        )
 
 
 def download_processor():

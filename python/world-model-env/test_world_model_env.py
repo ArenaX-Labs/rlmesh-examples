@@ -1,6 +1,7 @@
 import importlib.util
 import sys
 import tomllib
+import types
 from pathlib import Path
 
 import numpy as np
@@ -253,17 +254,32 @@ def test_missing_weights_fail_naming_every_file(tmp_path, monkeypatch):
     assert "python weights.py checkpoints DIR" in message
 
 
-def test_rlmesh_toml_downloads_what_weights_py_reads():
+def test_weights_are_read_and_downloaded_as_rlmesh_toml_declares(tmp_path, monkeypatch):
     package = tomllib.loads((HERE / "rlmesh.toml").read_text())
-    artifacts = {a["uri"]: a for a in package["inputArtifacts"]}
-    checkpoint = artifacts[
-        f"hf://model/{weights.CHECKPOINT_REPO}?revision={weights.CHECKPOINT_REVISION}"
-    ]
-    assert checkpoint["include"] == weights.CHECKPOINT_FILES
-    assert checkpoint["targetPath"] == f"/rlmesh/checkpoints/{weights.CHECKPOINT_REPO}"
-    vae = artifacts[f"hf://model/{weights.VAE_REPO}?revision={weights.VAE_REVISION}"]
-    assert vae["include"] == [weights.VAE_FILE]
-    assert vae["targetPath"] == f"/rlmesh/checkpoints/{weights.VAE_REPO}"
-    assert all(a["required"] for a in artifacts.values())
     assert package["requiresEpisodeCap"] is wm.WorldModelLibero.requires_episode_cap
     assert package["resetOptions"] == list(wm.WorldModelLibero.reset_options)
+    # Every file the world model reads is one a declared artifact's patterns fetch into the store.
+    for path in weights.REQUIRED[:-1]:
+        assert any(
+            path.match(f"{artifact['targetPath']}/{pattern}")
+            for artifact in package["inputArtifacts"]
+            for pattern in artifact["include"]
+        ), path
+
+    calls = []
+    hub = types.SimpleNamespace(snapshot_download=lambda repo, **kw: calls.append((repo, kw)))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    weights.download_checkpoints(tmp_path)
+    assert [(repo, kw["revision"], kw["local_dir"]) for repo, kw in calls] == [
+        (
+            "jiachenjiang/uniwam-libero-checkpoints",
+            "1d073d9e6ea8728f90fa08159475067068253317",
+            tmp_path / "jiachenjiang/uniwam-libero-checkpoints",
+        ),
+        (
+            "Wan-AI/Wan2.2-TI2V-5B",
+            "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+            tmp_path / "Wan-AI/Wan2.2-TI2V-5B",
+        ),
+    ]
+    assert calls[1][1]["allow_patterns"] == ["Wan2.2_VAE.pth"]

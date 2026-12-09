@@ -28,7 +28,7 @@ ARG RLMESH_VERSION=0.2.0a5
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv pip install --python /opt/cosmos-framework/.venv/bin/python "rlmesh[numpy]==${RLMESH_VERSION}"
 
-COPY weights.py ./
+COPY weights.py rlmesh.toml ./
 RUN HF_HUB_DISABLE_PROGRESS_BARS=1 python weights.py processor && rm -rf /root/.cache/huggingface
 
 COPY world_model_env.py cosmos_world_model.py ./

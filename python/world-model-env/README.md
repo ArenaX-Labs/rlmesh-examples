@@ -63,8 +63,7 @@ To run the image on your own GPU, download the weights and mount the directory a
 uv run --with huggingface_hub python weights.py checkpoints ~/rlmesh-checkpoints
 ```
 
-A start with a file missing fails with an error that names each one. `WORLD_MODEL_STORE` names
-another directory to read the weights from.
+A start with a file missing fails with an error that names each one.
 
 ## The RLMesh part
 
