@@ -1,0 +1,25 @@
+name = "world-model-libero"
+description = "LIBERO-10 with an action-conditioned world model in place of the simulator."
+gymId = "libero"
+requiresEpisodeCap = true
+resetOptions = ["trial_index"]
+
+# Memory is also the container's limit.
+[resources]
+cpu = "4"
+memory = "12Gi"
+vram = "12Gi"
+
+[[inputArtifacts]]
+name = "uniwam-libero-checkpoints"
+uri = "hf://model/jiachenjiang/uniwam-libero-checkpoints?revision=1d073d9e6ea8728f90fa08159475067068253317"
+include = ["worldmodel_fd/config.yaml", "worldmodel_fd/checkpoints/iter_000009000/model/*"]
+targetPath = "/rlmesh/checkpoints/jiachenjiang/uniwam-libero-checkpoints"
+required = true
+
+[[inputArtifacts]]
+name = "wan2-2-vae"
+uri = "hf://model/Wan-AI/Wan2.2-TI2V-5B?revision=921dbaf3f1674a56f47e83fb80a34bac8a8f203e"
+include = ["Wan2.2_VAE.pth"]
+targetPath = "/rlmesh/checkpoints/Wan-AI/Wan2.2-TI2V-5B"
+required = true
