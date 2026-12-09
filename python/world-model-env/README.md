@@ -67,6 +67,15 @@ class WorldModelLibero(rlmesh.EnvFactory):
     )
 ```
 
+The image's package label names the gym id `libero`, so Managed pairs the environment with every
+model that declares LIBERO. It takes the settings those models bind on `libero`:
+
+| Setting                                       | Here                                                        |
+| --------------------------------------------- | ----------------------------------------------------------- |
+| `max_episode_steps`                           | Applied.                                                    |
+| `wait_steps`, `settle_gripper`, `init_states` | Accepted and unused. There is no physics to settle.         |
+| `action_type`                                 | `delta` only. A model that binds `abs` is refused at start. |
+
 `step()` collects actions and calls the world model once per 16, the chunk it was trained on:
 
 ```python

@@ -287,6 +287,26 @@ class WorldModelLibero(rlmesh.EnvFactory):
         rlmesh.Param(
             "num_steps", type="int", description="Denoising steps per 16-frame world-model call."
         ),
+        # The settings LIBERO models bind on `libero`, so the same models bind here.
+        rlmesh.Param(
+            "action_type",
+            type="enum",
+            choices=("delta",),
+            description="LIBERO's OSC delta, the only actions the world model was trained on.",
+        ),
+        rlmesh.Param(
+            "wait_steps", type="int", description="Accepted and unused: no physics to settle."
+        ),
+        rlmesh.Param(
+            "settle_gripper",
+            type="float",
+            description="Accepted and unused: no physics to settle.",
+        ),
+        rlmesh.Param(
+            "init_states",
+            type="bool",
+            description="Accepted and unused: every episode starts from a demonstration frame.",
+        ),
     )
 
     @classmethod
@@ -300,7 +320,17 @@ class WorldModelLibero(rlmesh.EnvFactory):
                 instruction=str(instruction),
             )
 
-    def make(self, *, task_id=0, max_episode_steps=320, num_steps=30):
+    def make(
+        self,
+        *,
+        task_id=0,
+        max_episode_steps=320,
+        num_steps=30,
+        action_type="delta",
+        wait_steps=0,
+        settle_gripper=0.0,
+        init_states=True,
+    ):
         if max_episode_steps < 1:
             raise ValueError("max_episode_steps must be at least 1")
         starts, instruction = load_starts(task_id)
