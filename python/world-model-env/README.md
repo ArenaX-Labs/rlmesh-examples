@@ -36,8 +36,15 @@ Once its probe passes, put your namespace in [`request.json`](request.json) and 
 uv run --directory python/world-model-env rlmesh eval submit request.json --wait
 ```
 
-The episode video lands with its results: `render.raw` plays every frame the world model generated,
-both cameras side by side, and `primary`/`wrist` show what the policy saw.
+The request records three videos for each episode:
+
+| Video              | Shows                                                             |
+| ------------------ | ----------------------------------------------------------------- |
+| `render`           | Every frame the world model generated, both cameras side by side. |
+| `primary`, `wrist` | What the policy saw. The picture changes once every 16 steps.     |
+
+`render` is the environment's `render()` frame. This environment has cameras, so a request records
+`render` only when it names it in `record.video.raw`.
 
 `taskId` picks the LIBERO-10 task (`libero_10/0` to `libero_10/9`, LIBERO's own order), and each
 episode's trial index picks one of that task's five start frames.

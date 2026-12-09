@@ -56,7 +56,7 @@ def to_world_model_actions(actions):
 class WorldModelEnv:
     """One LIBERO-10 task: real start frames, world-model dynamics, no simulator."""
 
-    # render() is what Managed records as render.raw whenever a request asks for video.
+    # render() is what Managed records as render.raw when a request names "render" in its video.
     render_mode = "rgb_array"
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
 
