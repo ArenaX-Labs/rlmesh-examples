@@ -28,6 +28,8 @@ COPY extract_starts.py ./
 RUN python extract_starts.py /app/starts.npz && rm -rf /root/.cache/huggingface
 
 COPY world_model_env.py cosmos_world_model.py ./
+# The gym id pairs this env with every model that declares it runs on `libero`.
+LABEL dev.rlmesh.package='{"schemaVersion":1,"name":"world-model-libero","description":"LIBERO-10 with an action-conditioned world model in place of the simulator.","gymId":"libero"}'
 ENV PYTHONUNBUFFERED=1 \
     RLMESH_READY_FILE=/tmp/rlmesh-ready.json
 EXPOSE 7447

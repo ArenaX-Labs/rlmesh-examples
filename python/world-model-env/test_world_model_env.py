@@ -183,3 +183,30 @@ def test_a_finished_lane_restarts_on_its_next_step_from_its_next_start():
     # NEXT_STEP autoreset: the action is dropped and lane i starts trial i + 3, start (i + 3) % 5.
     assert [int(f[0, 0, 0]) for f in obs["agentview_image"]] == [3, 4, 0]
     assert not truncated.any() and not terminated.any() and len(calls) == 1
+
+
+def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
+    frames = np.zeros((1, 256, 256, 3), np.uint8)
+    np.savez(
+        tmp_path / "starts.npz",
+        task_index=np.array([0]),
+        agentview=frames,
+        wrist=frames,
+        state=np.zeros((1, 8), np.float32),
+        instructions=np.array(["put the bowl on the plate"]),
+    )
+    monkeypatch.setattr(wm, "STARTS_PATH", str(tmp_path / "starts.npz"))
+    monkeypatch.setattr(wm, "has_gpu", lambda: False)
+    monkeypatch.delenv("WORLD_MODEL_LANES", raising=False)
+    env = wm.WorldModelLibero().make(
+        task_id=0,
+        max_episode_steps=720,
+        action_type="delta",
+        wait_steps=0,
+        settle_gripper=0.0,
+        init_states=False,
+    )
+    assert env.max_steps == 720
+    # A model that binds LIBERO's absolute actions is refused, never run on deltas.
+    action_type = next(p for p in wm.WorldModelLibero.params.params if p.name == "action_type")
+    assert action_type.choices == ("delta",)

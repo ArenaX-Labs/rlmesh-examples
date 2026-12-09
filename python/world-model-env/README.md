@@ -1,8 +1,9 @@
 # World model as an env
 
 A LIBERO-10 task with no simulator behind it: each episode starts from a real demonstration frame,
-and an action-conditioned world model generates what the cameras see after every 16 actions. Any VLA
-that runs on [`libero`](../libero/) runs on it unchanged; here, RLMesh Managed's prebuilt SmolVLA.
+and an action-conditioned world model generates what the cameras see after every 16 actions. A VLA
+that runs on [`libero`](../libero/) with delta actions runs on it unchanged. Here that is RLMesh
+Managed's prebuilt SmolVLA.
 
 The world model is the `worldmodel_fd` checkpoint of
 [UniWAM](https://huggingface.co/jiachenjiang/uniwam-libero-checkpoints), a Cosmos3-Edge fine-tune on
@@ -67,6 +68,16 @@ class WorldModelLibero(rlmesh.EnvFactory):
     )
 ```
 
+The image's package label names the gym id `libero`, so Managed pairs the environment with every
+model that declares LIBERO. It takes the settings those models bind on `libero`:
+
+| Setting                        | Here                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| `max_episode_steps`            | Applied. A model's own LIBERO-10 budget replaces the default of 320.                    |
+| `wait_steps`, `settle_gripper` | Accepted and unused. There is no physics to settle.                                     |
+| `init_states`                  | Accepted and unused. Every episode starts from a demonstration frame.                   |
+| `action_type`                  | `delta` only. With a model that binds `abs`, the run fails when the environment starts. |
+
 `step()` collects actions and calls the world model once per 16, the chunk it was trained on:
 
 ```python
@@ -112,8 +123,9 @@ on an amd64 machine if you can.
 
 ## Limits
 
-- No success signal: nothing checks the task, so episodes run to `max_episode_steps` (default 320,
-  20 world-model calls) and the success rate reads 0.
+- No success signal: nothing checks the task, so episodes run to `max_episode_steps` and the success
+  rate reads 0. The default is 320 steps, which is 20 world-model calls. SmolVLA binds its LIBERO-10
+  budget of 520 steps, which is 32 calls.
 - Proprio is dead-reckoned from the commands, not observed.
 - Batch lanes with `WORLD_MODEL_LANES`, not `RLMESH_NUM_ENVS` or `async` lanes: those step lanes in
   turn, or load a copy of the model per lane.
