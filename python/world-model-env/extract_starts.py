@@ -1,9 +1,10 @@
 """Bake the first frame and state of a few LIBERO-10 demonstrations per task into starts.npz.
 
-    python extract_starts.py starts.npz
+    python extract_starts.py starts.npz REVISION
 
-Reads nvidia/LIBERO_LeRobot_v3 (LeRobot v3: parquet tables and MP4 shards), the dataset the world
-model was trained on, so each episode starts from a frame it has seen the like of.
+Reads nvidia/LIBERO_LeRobot_v3 (LeRobot v3: parquet tables and MP4 shards) at the dataset commit
+REVISION. It is the dataset the world model was trained on, so each episode starts from a frame it
+has seen the like of.
 """
 
 import sys
@@ -43,9 +44,12 @@ def frame_at(path, seconds):
     raise ValueError(f"no frame at {seconds}s in {path}")
 
 
-def main(out):
+def main(out, revision):
     root = snapshot_download(
-        REPO, repo_type="dataset", allow_patterns=[f"{SUITE}/meta/*", f"{SUITE}/meta/**"]
+        REPO,
+        repo_type="dataset",
+        revision=revision,
+        allow_patterns=[f"{SUITE}/meta/*", f"{SUITE}/meta/**"],
     )
     episodes = pq.read_table(f"{root}/{SUITE}/meta/episodes").to_pylist()
     # LeRobot stores each task string as the table's pandas index.
@@ -68,7 +72,9 @@ def main(out):
             f"{SUITE}/videos/{view}/chunk-{e[f'videos/{view}/chunk_index']:03d}/file-{e[f'videos/{view}/file_index']:03d}.mp4"
             for _, e in chosen
         }
-    root = snapshot_download(REPO, repo_type="dataset", allow_patterns=sorted(files))
+    root = snapshot_download(
+        REPO, repo_type="dataset", revision=revision, allow_patterns=sorted(files)
+    )
 
     states = {}
     for name in {f for f in files if f.endswith(".parquet")}:
@@ -94,4 +100,6 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

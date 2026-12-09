@@ -7,37 +7,19 @@ cosmos-framework the way its LIBERO policy server does, and builds a forward-dyn
 """
 
 import json
-import os
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
-REPO = "jiachenjiang/uniwam-libero-checkpoints"
-RUN = "worldmodel_fd"
-ITERATION = "iter_000009000"
-VAE = ("Wan-AI/Wan2.2-TI2V-5B", "Wan2.2_VAE.pth")
-WEIGHTS = Path(os.environ.get("WORLD_MODEL_WEIGHTS", "/tmp/uniwam"))
+import weights
+
 FPS = 20
 CHUNK = 16
 VIEW_DESCRIPTION = (
     "The left half shows the third-person view; the right half shows the wrist-mounted camera."
 )
-
-
-def download():
-    """Fetch the checkpoint (13.5 GB) and the Wan2.2 VAE (2.8 GB) from the Hugging Face Hub."""
-    from huggingface_hub import hf_hub_download, snapshot_download
-
-    # shortcut: downloaded on every container start; bake into the image if starts get slow.
-    run = Path(
-        snapshot_download(
-            REPO,
-            allow_patterns=[f"{RUN}/config.yaml", f"{RUN}/checkpoints/{ITERATION}/*"],
-            local_dir=WEIGHTS,
-        )
-    )
-    vae = hf_hub_download(*VAE, local_dir=WEIGHTS / "vae")
-    return run / RUN / "config.yaml", run / RUN / "checkpoints" / ITERATION, vae
+PROCESSOR_TARGET = "cosmos_framework.data.generator.processors.build_processor_lazy"
 
 
 def fill_defaults(target, defaults):
@@ -55,9 +37,24 @@ def fill_defaults(target, defaults):
     return added
 
 
-def complete_config(path):
+def use_local_processor(config, processor):
+    """Point the model's tokenizer node at `processor`, a directory, instead of a Hub repo."""
+    tokenizer = config["model"]["config"]["vlm_config"]["tokenizer"]
+    if tokenizer.get("_target_") != PROCESSOR_TARGET:
+        raise ValueError(
+            f"vlm_config.tokenizer builds {tokenizer.get('_target_')!r}, not "
+            f"{PROCESSOR_TARGET!r}; the processor cannot be pointed at {processor}"
+        )
+    for key in ("repository", "revision", "subdir"):
+        tokenizer.pop(key, None)
+    tokenizer["tokenizer_type"] = str(processor)
+
+
+def complete_config(path, processor):
     """UniWAM's config.yaml is a raw training dump that predates keys the framework now reads
-    (multiview_attention, radar_tokenizer, ...); fill them from the framework's own defaults."""
+    (multiview_attention, radar_tokenizer, ...); fill them from the framework's own defaults. It
+    also names the processor at the Hub's `main`; point it at `processor`, the pinned copy in the
+    image. The completed config goes to a temporary directory: the checkpoint store is read-only."""
     import yaml
     from cosmos_framework.configs.base.defaults.model_config import OmniMoTModelConfig
     from cosmos_framework.inference.common.config import config_converter
@@ -66,7 +63,8 @@ def complete_config(path):
     defaults = config_converter.unstructure(OmniMoTModelConfig())
     added = fill_defaults(config["model"]["config"], defaults)
     print(f"world model config: filled framework defaults for {added}", flush=True)
-    completed = path.with_name("config.completed.yaml")
+    use_local_processor(config, processor)
+    completed = Path(tempfile.mkdtemp(prefix="world-model-")) / "config.completed.yaml"
     completed.write_text(yaml.safe_dump(config))
     return completed
 
@@ -76,8 +74,9 @@ class CosmosWorldModel:
         import cosmos_framework
         from cosmos_framework.scripts import action_policy_server_libero as server
 
-        config, checkpoint, vae = download()
-        config = complete_config(config)
+        weights.check()
+        config = complete_config(weights.CONFIG, weights.PROCESSOR)
+        checkpoint, vae = weights.CHECKPOINT, weights.VAE
         # The server's defaults load a gated guardrail model that screens prompts and images;
         # a world model fed by a policy has nothing to screen.
         build = server.ActionServerArgs.build_setup_overrides

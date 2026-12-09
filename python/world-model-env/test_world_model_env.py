@@ -1,7 +1,10 @@
 import importlib.util
+import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
+import pytest
 import rlmesh.adapters as adapt
 
 HERE = Path(__file__).parent
@@ -10,12 +13,15 @@ HERE = Path(__file__).parent
 def load(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    # Registered, so `import weights` in cosmos_world_model.py finds this copy.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 wm = load(HERE / "world_model_env.py", "world_model_env")
 smolvla = load(HERE.parent / "vla-adapters/models/smolvla.py", "smolvla_spec")
+weights = load(HERE / "weights.py", "weights")
 cosmos = load(HERE / "cosmos_world_model.py", "cosmos_world_model")
 
 
@@ -35,8 +41,8 @@ class FakeWorldModel:
         return frames, frames + 100
 
 
-def make_env(max_steps=40, fail=False):
-    state = np.array([0.1, 0.0, 0.7, np.pi, 0.0, 0.0, 0.04, -0.04], dtype=np.float32)
+def make_env(max_steps=40, fail=False, rotvec=(np.pi, 0.0, 0.0)):
+    state = np.array([0.1, 0.0, 0.7, *rotvec, 0.04, -0.04], dtype=np.float32)
     agentview, wrist = np.full((256, 256, 3), 7, np.uint8), np.full((256, 256, 3), 9, np.uint8)
     starts = [(agentview, wrist, state)]
     model = FakeWorldModel(fail)
@@ -52,13 +58,65 @@ def test_actions_convert_to_rot6d_and_a_zero_to_one_gripper():
     np.testing.assert_allclose(out[1], [0, 0, 0, 0, 1, 0, -1, 0, 0, 0], atol=1e-6)
 
 
-def test_quaternion_matches_axis_angle():
-    rotvec = np.array([0.3, -0.5, 1.1])
-    angle = np.linalg.norm(rotvec)
-    expected = np.concatenate([np.sin(angle / 2) * rotvec / angle, [np.cos(angle / 2)]])
-    np.testing.assert_allclose(
-        wm.matrix_to_quat_xyzw(wm.rotvec_to_matrix(rotvec)), expected, atol=1e-6
+def test_the_gripper_is_binary_as_in_training():
+    # LIBERO closes above 0, like the dead-reckoned finger positions; training saw only 0 and 1.
+    commands = [-1.0, -0.3, 0.0, 0.2, 1.0]
+    actions = np.array([[0, 0, 0, 0, 0, 0, g] for g in commands])
+    assert wm.to_world_model_actions(actions)[:, 9].tolist() == [1.0, 1.0, 1.0, 0.0, 0.0]
+
+
+def quat_to_matrix(q):
+    x, y, z, w = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
     )
+
+
+def test_dead_reckoned_rotation_matches_the_rotation_matrices():
+    env, _ = make_env(rotvec=(0.3, -0.5, 1.1))
+    env.reset(options={"trial_index": 0})
+    expected = wm.rotvec_to_matrix([0.3, -0.5, 1.1])
+    for action in ([0, 0, 0, 0.4, 0.0, -0.2, 0], [0, 0, 0, -0.1, 0.7, 0.3, 0]):
+        obs, *_ = env.step(np.array(action, dtype=np.float32))
+        expected = wm.rotvec_to_matrix(wm.ROT_SCALE * np.array(action[3:6])) @ expected
+    np.testing.assert_allclose(quat_to_matrix(obs["robot0_eef_quat"]), expected, atol=1e-5)
+
+
+def adapter_state(env, obs):
+    """observation.state as rlmesh hands it to SmolVLA: position, axis-angle, gripper."""
+    adapter = adapt.resolve(
+        wm.WorldModelLibero.tags, env.observation_space, env.action_space, smolvla.SPEC
+    )
+    return np.array(adapter.transform_obs(obs)["observation.state"])
+
+
+def test_a_start_past_pi_reaches_the_model_as_the_demonstration_rotation():
+    # A baked LIBERO-10 start: its rotation's norm is just above pi.
+    demo = np.array([3.141, 0.002, -0.09])
+    assert np.linalg.norm(demo) > np.pi
+    env, _ = make_env(rotvec=demo)
+    obs, _ = env.reset(options={"trial_index": 0})
+    np.testing.assert_allclose(adapter_state(env, obs)[3:6], demo, atol=1e-5)
+
+
+def test_the_quaternion_sign_stays_continuous_through_pi():
+    # Start 0.05 rad short of pi about x and turn on about x in steps of 0.01 rad, past pi.
+    env, _ = make_env(rotvec=(np.pi - 0.05, 0.0, 0.0))
+    obs, _ = env.reset(options={"trial_index": 0})
+    quats, angles = [obs["robot0_eef_quat"]], [adapter_state(env, obs)[3]]
+    step = np.array([0, 0, 0, 0.01 / wm.ROT_SCALE, 0, 0, 0], dtype=np.float32)
+    for _ in range(10):
+        obs, *_ = env.step(step)
+        quats.append(obs["robot0_eef_quat"])
+        angles.append(adapter_state(env, obs)[3])
+    assert all(np.dot(a, b) > 0 for a, b in zip(quats, quats[1:]))
+    # The x rotation rlmesh reports climbs steadily past pi instead of jumping to its negation.
+    np.testing.assert_allclose(np.diff(angles), 0.01, atol=1e-4)
+    assert angles[-1] > np.pi
 
 
 def test_world_model_runs_once_per_chunk_of_16_actions():
@@ -126,6 +184,24 @@ def test_config_gains_only_the_keys_it_lacks():
     }
 
 
+def test_only_the_models_tokenizer_is_pointed_at_the_local_processor():
+    hub = {"_target_": cosmos.PROCESSOR_TARGET, "repository": "org/repo", "revision": "main"}
+    config = {
+        "model": {"config": {"vlm_config": {"tokenizer": dict(hub, subdir="processor")}}},
+        "dataloader_train": {"tokenizer_config": dict(hub)},
+    }
+    cosmos.use_local_processor(config, Path("/app/processor"))
+    assert config["model"]["config"]["vlm_config"]["tokenizer"] == {
+        "_target_": cosmos.PROCESSOR_TARGET,
+        "tokenizer_type": "/app/processor",
+    }
+    assert config["dataloader_train"]["tokenizer_config"] == hub
+
+    config["model"]["config"]["vlm_config"]["tokenizer"]["_target_"] = "another.builder"
+    with pytest.raises(ValueError, match="another.builder"):
+        cosmos.use_local_processor(config, Path("/app/processor"))
+
+
 def test_render_plays_back_every_generated_frame_side_by_side():
     env, _ = make_env()
     env.reset(options={"trial_index": 0})
@@ -140,51 +216,6 @@ def test_render_plays_back_every_generated_frame_side_by_side():
     assert shown[wm.CHUNK - 1 :] == [(10 + i, 110 + i) for i in range(wm.CHUNK)] + [(20, 120)]
 
 
-def make_batched(lanes=3, max_steps=wm.CHUNK):
-    calls = []
-
-    def predict_batch(requests):
-        calls.append(requests)
-        frames = np.full((wm.CHUNK, 256, 256, 3), len(calls), np.uint8)
-        return [(frames, frames + 100) for _ in requests]
-
-    state = np.array([0.1, 0.0, 0.7, np.pi, 0.0, 0.0, 0.04, -0.04], dtype=np.float32)
-    # Start frame k is worth k, so a lane's trial index shows in its first observation.
-    starts = [
-        (np.full((256, 256, 3), k, np.uint8), np.full((256, 256, 3), k, np.uint8), state)
-        for k in range(5)
-    ]
-    envs = [
-        wm.WorldModelEnv(None, starts, "put the bowl on the plate", max_steps) for _ in range(lanes)
-    ]
-    return wm.BatchedWorldModelEnv(predict_batch, envs), calls
-
-
-def test_lanes_share_one_world_model_call_per_chunk():
-    env, calls = make_batched(lanes=3)
-    obs, _ = env.reset(seed=5)
-    assert obs["agentview_image"].shape == (3, 256, 256, 3)
-    assert [int(f[0, 0, 0]) for f in obs["agentview_image"]] == [0, 1, 2]
-    assert obs["instruction"] == ["put the bowl on the plate"] * 3
-    for _ in range(wm.CHUNK):
-        obs, rewards, terminated, truncated, _ = env.step(np.zeros((3, 7), np.float32))
-    assert len(calls) == 1 and len(calls[0]) == 3
-    assert [request[4] for request in calls[0]] == [5, 6, 7]  # each lane's own seed
-    assert (obs["agentview_image"] == 1).all() and (obs["robot0_eye_in_hand_image"] == 101).all()
-    assert truncated.tolist() == [True] * 3 and rewards.shape == (3,)
-
-
-def test_a_finished_lane_restarts_on_its_next_step_from_its_next_start():
-    env, calls = make_batched(lanes=3)
-    env.reset()
-    for _ in range(wm.CHUNK):
-        env.step(np.zeros((3, 7), np.float32))
-    obs, _, terminated, truncated, _ = env.step(np.zeros((3, 7), np.float32))
-    # NEXT_STEP autoreset: the action is dropped and lane i starts trial i + 3, start (i + 3) % 5.
-    assert [int(f[0, 0, 0]) for f in obs["agentview_image"]] == [3, 4, 0]
-    assert not truncated.any() and not terminated.any() and len(calls) == 1
-
-
 def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
     frames = np.zeros((1, 256, 256, 3), np.uint8)
     np.savez(
@@ -197,7 +228,6 @@ def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(wm, "STARTS_PATH", str(tmp_path / "starts.npz"))
     monkeypatch.setattr(wm, "has_gpu", lambda: False)
-    monkeypatch.delenv("WORLD_MODEL_LANES", raising=False)
     env = wm.WorldModelLibero().make(
         task_id=0,
         max_episode_steps=720,
@@ -210,3 +240,35 @@ def test_the_settings_libero_models_bind_make_an_env(tmp_path, monkeypatch):
     # A model that binds LIBERO's absolute actions is refused, never run on deltas.
     action_type = next(p for p in wm.WorldModelLibero.params.params if p.name == "action_type")
     assert action_type.choices == ("delta",)
+    # The episode's budget is always the paired model's; a run that binds none is refused.
+    assert wm.WorldModelLibero.requires_episode_cap
+
+
+def test_missing_weights_fail_naming_every_file(tmp_path, monkeypatch):
+    present = tmp_path / "config.yaml"
+    present.touch()
+    monkeypatch.setattr(weights, "REQUIRED", [present, *weights.REQUIRED[1:]])
+    with pytest.raises(FileNotFoundError) as error:
+        weights.check()
+    message = str(error.value)
+    assert str(present) not in message
+    for path in weights.REQUIRED[1:]:
+        assert str(path) in message
+    assert f"mount DIR at {weights.STORE}" in message
+    assert "python weights.py checkpoints DIR" in message
+
+
+def test_rlmesh_toml_downloads_what_weights_py_reads():
+    package = tomllib.loads((HERE / "rlmesh.toml").read_text())
+    artifacts = {a["uri"]: a for a in package["inputArtifacts"]}
+    checkpoint = artifacts[
+        f"hf://model/{weights.CHECKPOINT_REPO}?revision={weights.CHECKPOINT_REVISION}"
+    ]
+    assert checkpoint["include"] == weights.CHECKPOINT_FILES
+    assert checkpoint["targetPath"] == f"/rlmesh/checkpoints/{weights.CHECKPOINT_REPO}"
+    vae = artifacts[f"hf://model/{weights.VAE_REPO}?revision={weights.VAE_REVISION}"]
+    assert vae["include"] == [weights.VAE_FILE]
+    assert vae["targetPath"] == f"/rlmesh/checkpoints/{weights.VAE_REPO}"
+    assert all(a["required"] for a in artifacts.values())
+    assert package["requiresEpisodeCap"] is wm.WorldModelLibero.requires_episode_cap
+    assert package["resetOptions"] == list(wm.WorldModelLibero.reset_options)
