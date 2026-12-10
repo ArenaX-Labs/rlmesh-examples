@@ -46,7 +46,7 @@ class WorldModelEnv:
                 "instruction": spaces.Text(max_length=256),
             }
         )
-        self.action_space = spaces.Box("-inf", "inf", (10,), "float32")
+        self.action_space = spaces.Box(-1.0, 1.0, (10,), "float32")
 
     def reset(self, *, seed=None, options=None):
         trial = rlmesh.trial_index(options) or 0
@@ -70,14 +70,16 @@ class WorldModelEnv:
 
     def push(self, action):
         """Take one action; return the chunk once 16 are in, for the world model to run."""
-        action = np.asarray(action, dtype=np.float32)
+        action = np.array(action, dtype=np.float32)
+        # The world model trained on a gripper of 1 for open and 0 for closed.
+        action[9] = 0.0 if action[9] > 0 else 1.0
         self.pending.append(action)
         # shortcut: the world model predicts pixels only, so proprio is dead-reckoned from the
         # commands; read it from the predicted frames if a policy leans on it.
         self.pos = self.pos + POS_SCALE * action[:3]
         turn, _ = Rotation.align_vectors(action[3:9].reshape(2, 3), np.eye(3)[:2])
         self.rotation = Rotation.from_rotvec(ROT_SCALE * turn.as_rotvec()) * self.rotation
-        self.gripper = GRIPPER_OPEN if action[9] > 0.5 else GRIPPER_CLOSED
+        self.gripper = GRIPPER_OPEN if action[9] else GRIPPER_CLOSED
         self.steps += 1
         if len(self.pending) < CHUNK:
             return None
@@ -163,16 +165,7 @@ class WorldModelLibero(rlmesh.EnvFactory):
         action=adapt.Action(
             adapt.Actuator(adapt.ACTION_DELTA_POS, dim=3),
             adapt.Actuator(adapt.ACTION_DELTA_ROT, dim=6, encoding="rot6d"),
-            adapt.Actuator(
-                adapt.ACTION_GRIPPER,
-                dim=1,
-                range=(0.0, 1.0),
-                binary=True,
-                invert=True,
-                threshold=-0.5,
-                clip=True,
-                polarity="open",
-            ),
+            adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, range=(-1.0, 1.0)),
             clip=(-1.0, 1.0),
         ),
     )

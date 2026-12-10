@@ -132,13 +132,26 @@ def resolve(spec=SMOLVLA):
 ADAPTER = resolve()
 
 
-def world_model_action(command, adapter=ADAPTER):
-    """What the environment receives when SmolVLA outputs a LIBERO 7-D command."""
+def env_action(command, adapter=ADAPTER):
+    """What the environment receives when a model outputs a command."""
     return np.asarray(adapter.transform_action(np.asarray(command, dtype=np.float32)))
 
 
+def world_model_actions(commands, adapter=ADAPTER):
+    """What the world model receives for 16 commands."""
+    env, _ = make_env()
+    env.reset(options={"trial_index": 0})
+    for command in commands:
+        chunk = env.push(env_action(command, adapter))
+    return chunk
+
+
+def world_model_action(command, adapter=ADAPTER):
+    return world_model_actions([command] * wm.CHUNK, adapter)[0]
+
+
 def step(env, command):
-    return env.step(world_model_action(command))
+    return env.step(env_action(command))
 
 
 def smolvla_state(obs):
@@ -189,19 +202,33 @@ def test_actions_convert_to_rot6d_and_a_zero_to_one_gripper():
 def test_every_libero_model_drives_the_gripper_as_in_training(name):
     spec = LIBERO_MODELS[name]
     adapter = resolve(spec)
-    gripper = []
-    for command in (-1.0, -0.3, 0.0, 0.2, 1.0, 3.0, -3.0):
-        action = np.zeros(spec.output.dim, dtype=np.float32)
-        action[-1] = command
-        gripper.append(float(np.asarray(adapter.transform_action(action))[-1]))
+    values = (-1.0, -0.3, 0.0, 0.2, 1.0, 3.0, -3.0)
+    commands = np.zeros((wm.CHUNK, spec.output.dim), dtype=np.float32)
+    commands[: len(values), -1] = values
+    gripper = world_model_actions(commands, adapter)[: len(values), 9].tolist()
     # LIBERO's -1 opens, and the world model was trained on 1 for open and 0 for closed.
     assert gripper == [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
-def test_a_command_within_float32_rounding_of_zero_opens():
-    # The adapter maps [-1, 1] to [0, 1] in float32 first, so 1e-9 lands on the midpoint.
-    assert world_model_action([0, 0, 0, 0, 0, 0, 1e-9])[9] == 1.0
-    assert to_world_model_actions([[0, 0, 0, 0, 0, 0, 1e-9]])[0, 9] == 0.0
+#: Ways a LIBERO model declares its gripper, with the values it outputs for open and closed.
+GRIPPERS = {
+    "closes as it rises": (dict(range=(-1.0, 1.0)), -1.0, 1.0),
+    "opens as it rises, snapped": (dict(range=(0.0, 1.0), invert=True, binary=True), 1.0, 0.0),
+    "opens as it rises": (dict(range=(0.0, 1.0), invert=True), 1.0, 0.0),
+    "closes as it rises from 0": (dict(range=(0.0, 1.0), binary=True), 0.0, 1.0),
+}
+
+
+@pytest.mark.parametrize("declared, opened, closed", GRIPPERS.values(), ids=list(GRIPPERS))
+def test_the_world_model_gets_1_for_open_and_0_for_closed(declared, opened, closed):
+    pos, rot, _ = SMOLVLA.output.components
+    spec = dataclasses.replace(
+        SMOLVLA,
+        output=adapt.Action(pos, rot, adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, **declared)),
+    )
+    commands = [[0, 0, 0, 0, 0, 0, value] for value in [opened] * 8 + [closed] * 8]
+    gripper = world_model_actions(commands, resolve(spec))[:, 9].tolist()
+    assert gripper == [1.0] * 8 + [0.0] * 8
 
 
 def test_a_model_that_binds_absolute_actions_is_refused():
@@ -215,16 +242,6 @@ def test_a_model_that_binds_absolute_actions_is_refused():
     )
     with pytest.raises(adapt.AdapterResolutionError):
         resolve(absolute)
-
-
-def test_a_model_whose_gripper_opens_as_it_rises_is_refused():
-    pos, rot, gripper = SMOLVLA.output.components
-    opens = dataclasses.replace(
-        SMOLVLA,
-        output=adapt.Action(pos, rot, dataclasses.replace(gripper, polarity="open")),
-    )
-    with pytest.raises(adapt.AdapterResolutionError, match="flip_gripper"):
-        resolve(opens)
 
 
 @pytest.mark.parametrize(
