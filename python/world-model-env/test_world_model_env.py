@@ -1,4 +1,6 @@
+import dataclasses
 import importlib.util
+import itertools
 import sys
 import tomllib
 import types
@@ -9,6 +11,7 @@ import pytest
 import rlmesh.adapters as adapt
 
 HERE = Path(__file__).parent
+MODELS = HERE.parent / "vla-adapters/models"
 
 
 def load(path, name):
@@ -21,9 +24,77 @@ def load(path, name):
 
 
 wm = load(HERE / "world_model_env.py", "world_model_env")
-smolvla = load(HERE.parent / "vla-adapters/models/smolvla.py", "smolvla_spec")
 weights = load(HERE / "weights.py", "weights")
 cosmos = load(HERE / "cosmos_world_model.py", "cosmos_world_model")
+LIBERO_MODELS = {
+    name: load(MODELS / f"{name}.py", f"{name}_spec").SPEC
+    for name in ("smolvla", "xvla", "geovla", "act")
+}
+SMOLVLA = LIBERO_MODELS["smolvla"]
+IDLE = [0, 0, 0, 0, 0, 0, 0]
+
+
+# The conversion and dead reckoning the environment did by hand before it declared the world
+# model's action, kept as the reference the adapter must match.
+def rotvec_to_matrix(rotvec):
+    angle = float(np.linalg.norm(rotvec))
+    if angle < 1e-8:
+        return np.eye(3)
+    x, y, z = np.asarray(rotvec) / angle
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k
+
+
+def rotvec_to_quat_xyzw(rotvec):
+    rotvec = np.asarray(rotvec, dtype=np.float64)
+    angle = float(np.linalg.norm(rotvec))
+    if angle < 1e-12:
+        return np.array([0.0, 0.0, 0.0, 1.0])
+    return np.append(np.sin(angle / 2) * rotvec / angle, np.cos(angle / 2))
+
+
+def quat_multiply(a, b):
+    (ax, ay, az, aw), (bx, by, bz, bw) = a, b
+    return np.array(
+        [
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        ]
+    )
+
+
+def to_world_model_actions(actions):
+    out = np.empty((len(actions), 10), dtype=np.float32)
+    for i, action in enumerate(actions):
+        rot = rotvec_to_matrix(action[3:6])
+        out[i, :3] = action[:3]
+        out[i, 3:9] = rot[:, :2].T.reshape(6)
+        out[i, 9] = 0.0 if action[6] > 0 else 1.0
+    return out
+
+
+class ReferenceProprio:
+    def __init__(self, state):
+        self.pos = state[:3].astype(np.float64)
+        self.quat = rotvec_to_quat_xyzw(state[3:6])
+        self.gripper = state[6:8].astype(np.float64)
+
+    def step(self, command):
+        action = np.clip(np.asarray(command, dtype=np.float64), -1.0, 1.0)
+        self.pos = self.pos + wm.POS_SCALE * action[:3]
+        quat = quat_multiply(rotvec_to_quat_xyzw(wm.ROT_SCALE * action[3:6]), self.quat)
+        self.quat = quat / np.linalg.norm(quat)
+        self.gripper = wm.GRIPPER_CLOSED if action[6] > 0 else wm.GRIPPER_OPEN
+
+    def obs(self, like):
+        return {
+            **like,
+            "robot0_eef_pos": self.pos.astype(np.float32),
+            "robot0_eef_quat": self.quat.astype(np.float32),
+            "robot0_gripper_qpos": self.gripper.astype(np.float32),
+        }
 
 
 class FakeWorldModel:
@@ -42,56 +113,154 @@ class FakeWorldModel:
         return frames, frames + 100
 
 
+def start_state(rotvec):
+    return np.array([0.1, 0.0, 0.7, *rotvec, 0.04, -0.04], dtype=np.float32)
+
+
 def make_env(max_steps=40, fail=False, rotvec=(np.pi, 0.0, 0.0)):
-    state = np.array([0.1, 0.0, 0.7, *rotvec, 0.04, -0.04], dtype=np.float32)
     agentview, wrist = np.full((256, 256, 3), 7, np.uint8), np.full((256, 256, 3), 9, np.uint8)
-    starts = [(agentview, wrist, state)]
+    starts = [(agentview, wrist, start_state(rotvec))]
     model = FakeWorldModel(fail)
     return wm.WorldModelEnv(model, starts, "put the bowl on the plate", max_steps), model
 
 
+def resolve(spec=SMOLVLA):
+    env, _ = make_env()
+    return adapt.resolve(wm.WorldModelLibero.tags, env.observation_space, env.action_space, spec)
+
+
+ADAPTER = resolve()
+
+
+def env_action(command, adapter=ADAPTER):
+    """What the environment receives when a model outputs a command."""
+    return np.asarray(adapter.transform_action(np.asarray(command, dtype=np.float32)))
+
+
+def world_model_actions(commands, adapter=ADAPTER):
+    """What the world model receives for 16 commands."""
+    env, _ = make_env()
+    env.reset(options={"trial_index": 0})
+    for command in commands:
+        chunk = env.push(env_action(command, adapter))
+    return chunk
+
+
+def world_model_action(command, adapter=ADAPTER):
+    return world_model_actions([command] * wm.CHUNK, adapter)[0]
+
+
+def step(env, command):
+    return env.step(env_action(command))
+
+
+def smolvla_state(obs):
+    return np.array(ADAPTER.transform_obs(obs)["observation.state"])
+
+
+GRID = [
+    [*pos, *rot, gripper]
+    for pos, rot, gripper in itertools.product(
+        ([0, 0, 0], [1, -1, 1], [0.3, -0.02, 0.7], [1.7, -2.5, 1e3]),
+        ([0, 0, 0], [1, -1, 1], [-1, 0, 0], [1e-4, 0, -1e-4], [0.4, -0.9, 0.2], [0, 0, 1]),
+        (-1, -0.3, 0, 1e-6, 0.2, 1, 3, -3),
+    )
+]
+
+
+def test_the_world_model_receives_what_the_hand_conversion_gave():
+    for command in GRID:
+        np.testing.assert_allclose(
+            world_model_action(command),
+            to_world_model_actions([np.clip(command, -1, 1)])[0],
+            atol=1e-6,
+            err_msg=str(command),
+        )
+
+
+def test_a_rotation_past_libero_range_reaches_the_world_model_unclipped():
+    command = [0, 0, 0, 1.5, 0, 0, -1]
+    np.testing.assert_allclose(
+        world_model_action(command), to_world_model_actions([command])[0], atol=1e-6
+    )
+
+
 def test_actions_convert_to_rot6d_and_a_zero_to_one_gripper():
     identity_open = [0.1, -0.2, 0.3, 0.0, 0.0, 0.0, -1.0]
-    quarter_turn_closed = [0.0, 0.0, 0.0, 0.0, 0.0, np.pi / 2, 1.0]
-    out = wm.to_world_model_actions(np.array([identity_open, quarter_turn_closed]))
-    np.testing.assert_allclose(out[0], [0.1, -0.2, 0.3, 1, 0, 0, 0, 1, 0, 1], atol=1e-6)
-    # A quarter turn about z sends x to y and y to -x.
-    np.testing.assert_allclose(out[1], [0, 0, 0, 0, 1, 0, -1, 0, 0, 0], atol=1e-6)
-
-
-def test_the_gripper_is_binary_as_in_training():
-    commands = [-1.0, -0.3, 0.0, 0.2, 1.0]
-    actions = np.array([[0, 0, 0, 0, 0, 0, g] for g in commands])
-    assert wm.to_world_model_actions(actions)[:, 9].tolist() == [1.0, 1.0, 1.0, 0.0, 0.0]
-
-
-def quat_to_matrix(q):
-    x, y, z, w = q
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
+    half_radian_turn_closed = [0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0]
+    np.testing.assert_allclose(
+        world_model_action(identity_open), [0.1, -0.2, 0.3, 1, 0, 0, 0, 1, 0, 1], atol=1e-6
+    )
+    # Half a radian about z sends x to (cos, sin) and y to (-sin, cos).
+    c, s = np.cos(0.5), np.sin(0.5)
+    np.testing.assert_allclose(
+        world_model_action(half_radian_turn_closed), [0, 0, 0, c, s, 0, -s, c, 0, 0], atol=1e-6
     )
 
 
-def test_dead_reckoned_rotation_matches_the_rotation_matrices():
-    env, _ = make_env(rotvec=(0.3, -0.5, 1.1))
-    env.reset(options={"trial_index": 0})
-    expected = wm.rotvec_to_matrix([0.3, -0.5, 1.1])
-    for action in ([0, 0, 0, 0.4, 0.0, -0.2, 0], [0, 0, 0, -0.1, 0.7, 0.3, 0]):
-        obs, *_ = env.step(np.array(action, dtype=np.float32))
-        expected = wm.rotvec_to_matrix(wm.ROT_SCALE * np.array(action[3:6])) @ expected
-    np.testing.assert_allclose(quat_to_matrix(obs["robot0_eef_quat"]), expected, atol=1e-5)
+@pytest.mark.parametrize("name", LIBERO_MODELS)
+def test_every_libero_model_drives_the_gripper_as_in_training(name):
+    spec = LIBERO_MODELS[name]
+    adapter = resolve(spec)
+    values = (-1.0, -0.3, 0.0, 0.2, 1.0, 3.0, -3.0)
+    commands = np.zeros((wm.CHUNK, spec.output.dim), dtype=np.float32)
+    commands[: len(values), -1] = values
+    gripper = world_model_actions(commands, adapter)[: len(values), 9].tolist()
+    # LIBERO's -1 opens, and the world model was trained on 1 for open and 0 for closed.
+    assert gripper == [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
 
 
-def adapter_state(env, obs):
-    """observation.state as rlmesh hands it to SmolVLA: position, axis-angle, gripper."""
-    adapter = adapt.resolve(
-        wm.WorldModelLibero.tags, env.observation_space, env.action_space, smolvla.SPEC
+#: Ways a LIBERO model declares its gripper, with the values it outputs for open and closed.
+GRIPPERS = {
+    "closes as it rises": (dict(range=(-1.0, 1.0)), -1.0, 1.0),
+    "opens as it rises, snapped": (dict(range=(0.0, 1.0), invert=True, binary=True), 1.0, 0.0),
+    "opens as it rises": (dict(range=(0.0, 1.0), invert=True), 1.0, 0.0),
+    "closes as it rises from 0": (dict(range=(0.0, 1.0), binary=True), 0.0, 1.0),
+}
+
+
+@pytest.mark.parametrize("declared, opened, closed", GRIPPERS.values(), ids=list(GRIPPERS))
+def test_the_world_model_gets_1_for_open_and_0_for_closed(declared, opened, closed):
+    pos, rot, _ = SMOLVLA.output.components
+    spec = dataclasses.replace(
+        SMOLVLA,
+        output=adapt.Action(pos, rot, adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, **declared)),
     )
-    return np.array(adapter.transform_obs(obs)["observation.state"])
+    commands = [[0, 0, 0, 0, 0, 0, value] for value in [opened] * 8 + [closed] * 8]
+    gripper = world_model_actions(commands, resolve(spec))[:, 9].tolist()
+    assert gripper == [1.0] * 8 + [0.0] * 8
+
+
+def test_a_model_that_binds_absolute_actions_is_refused():
+    absolute = dataclasses.replace(
+        SMOLVLA,
+        output=adapt.Action(
+            adapt.Actuator(adapt.ACTION_EEF_POS, dim=3),
+            adapt.Actuator(adapt.ACTION_EEF_ROT, dim=3, encoding="axis_angle"),
+            adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, range=(-1.0, 1.0)),
+        ),
+    )
+    with pytest.raises(adapt.AdapterResolutionError):
+        resolve(absolute)
+
+
+@pytest.mark.parametrize(
+    "rotvec",
+    [(0.3, -0.5, 1.1), (3.141, 0.002, -0.09), (np.pi - 0.05, 0.0, 0.0), (0.0, 0.0, 0.0)],
+)
+def test_smolvla_sees_the_state_the_hand_dead_reckoning_gave(rotvec):
+    env, _ = make_env(max_steps=len(GRID) + 11, rotvec=rotvec)
+    obs, _ = env.reset(options={"trial_index": 0})
+    reference = ReferenceProprio(start_state(rotvec))
+    np.testing.assert_allclose(smolvla_state(obs), smolvla_state(reference.obs(obs)), atol=1e-5)
+    walk = [[0, 0, 0, 0.02, 0, 0, 0]] * 10
+    for command in walk + GRID:
+        obs, *_ = step(env, command)
+        reference.step(command)
+        np.testing.assert_allclose(obs["robot0_eef_quat"], reference.quat, atol=1e-5)
+        np.testing.assert_allclose(
+            smolvla_state(obs), smolvla_state(reference.obs(obs)), atol=1e-5, err_msg=str(command)
+        )
 
 
 def test_a_start_past_pi_reaches_the_model_as_the_demonstration_rotation():
@@ -99,18 +268,17 @@ def test_a_start_past_pi_reaches_the_model_as_the_demonstration_rotation():
     assert np.linalg.norm(demo) > np.pi
     env, _ = make_env(rotvec=demo)
     obs, _ = env.reset(options={"trial_index": 0})
-    np.testing.assert_allclose(adapter_state(env, obs)[3:6], demo, atol=1e-5)
+    np.testing.assert_allclose(smolvla_state(obs)[3:6], demo, atol=1e-5)
 
 
 def test_the_quaternion_sign_stays_continuous_through_pi():
     env, _ = make_env(rotvec=(np.pi - 0.05, 0.0, 0.0))
     obs, _ = env.reset(options={"trial_index": 0})
-    quats, angles = [obs["robot0_eef_quat"]], [adapter_state(env, obs)[3]]
-    step = np.array([0, 0, 0, 0.01 / wm.ROT_SCALE, 0, 0, 0], dtype=np.float32)
+    quats, angles = [obs["robot0_eef_quat"]], [smolvla_state(obs)[3]]
     for _ in range(10):
-        obs, *_ = env.step(step)
+        obs, *_ = step(env, [0, 0, 0, 0.01 / wm.ROT_SCALE, 0, 0, 0])
         quats.append(obs["robot0_eef_quat"])
-        angles.append(adapter_state(env, obs)[3])
+        angles.append(smolvla_state(obs)[3])
     assert all(np.dot(a, b) > 0 for a, b in zip(quats, quats[1:]))
     np.testing.assert_allclose(np.diff(angles), 0.01, atol=1e-4)
     assert angles[-1] > np.pi
@@ -121,14 +289,14 @@ def test_world_model_runs_once_per_chunk_of_16_actions():
     obs, _ = env.reset(seed=3, options={"trial_index": 0})
     assert env.observation_space.contains(obs)
     # Step i moves x by i/32 units, so the world model's actions must arrive in order.
-    sent = [np.array([i / 32, 0, 0, 0, 0, 0, -1], dtype=np.float32) for i in range(wm.CHUNK)]
-    for action in sent[:-1]:
-        obs, *_ = env.step(action)
+    sent = [[i / 32, 0, 0, 0, 0, 0, -1] for i in range(wm.CHUNK)]
+    for command in sent[:-1]:
+        obs, *_ = step(env, command)
     assert not model.calls
-    obs, reward, terminated, truncated, _ = env.step(sent[-1])
+    obs, reward, terminated, truncated, _ = step(env, sent[-1])
     agentview, wrist, actions, instruction, seed = model.calls[0]
     assert (agentview == 7).all() and (wrist == 9).all()
-    np.testing.assert_allclose(actions[:, 0], [a[0] for a in sent])
+    np.testing.assert_array_equal(actions, [world_model_action(c) for c in sent])
     assert actions.shape == (wm.CHUNK, 10) and instruction == "put the bowl on the plate"
     assert seed == 3
     # The policy sees the chunk's last frame.
@@ -142,16 +310,13 @@ def test_world_model_runs_once_per_chunk_of_16_actions():
 def test_episode_truncates_at_the_step_budget():
     env, model = make_env(max_steps=40)
     env.reset(options={"trial_index": 0})
-    results = [env.step(np.zeros(7, dtype=np.float32)) for _ in range(40)]
+    results = [step(env, IDLE) for _ in range(40)]
     assert [r[3] for r in results] == [False] * 39 + [True]
     assert len(model.calls) == 2
 
 
 def test_smolvla_resolves_against_the_env_without_flipping_images():
-    env, _ = make_env()
-    adapter = adapt.resolve(
-        wm.WorldModelLibero.tags, env.observation_space, env.action_space, smolvla.SPEC
-    )
+    adapter = resolve()
     # The start frames are upright already; LIBERO's raw render would need "flip 180".
     explained = adapter.explain()
     assert "observation.images.image2" in explained and "flip" not in explained
@@ -160,11 +325,11 @@ def test_smolvla_resolves_against_the_env_without_flipping_images():
 def test_a_failed_world_model_call_does_not_wedge_the_next_chunk():
     env, model = make_env(fail=True)
     env.reset(options={"trial_index": 0})
-    for step in range(2 * wm.CHUNK):
+    for i in range(2 * wm.CHUNK):
         try:
-            env.step(np.zeros(7, dtype=np.float32))
+            step(env, IDLE)
         except RuntimeError:
-            assert step % wm.CHUNK == wm.CHUNK - 1
+            assert i % wm.CHUNK == wm.CHUNK - 1
     assert len(model.calls) == 2
 
 
@@ -204,7 +369,7 @@ def test_render_plays_back_every_generated_frame_side_by_side():
     env.reset(options={"trial_index": 0})
     shown = []
     for _ in range(2 * wm.CHUNK):
-        env.step(np.zeros(7, dtype=np.float32))
+        step(env, IDLE)
         frame = env.render()
         assert frame.shape == (256, 512, 3)
         shown.append((int(frame[0, 0, 0]), int(frame[0, -1, 0])))

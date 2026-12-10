@@ -22,53 +22,6 @@ POS_SCALE, ROT_SCALE = 0.05, 0.5
 GRIPPER_OPEN, GRIPPER_CLOSED = np.array([0.04, -0.04]), np.array([0.0, 0.0])
 
 
-def rotvec_to_matrix(rotvec):
-    """Rodrigues' formula: an axis-angle vector to a rotation matrix."""
-    angle = float(np.linalg.norm(rotvec))
-    if angle < 1e-8:
-        return np.eye(3)
-    x, y, z = np.asarray(rotvec) / angle
-    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
-    return np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k
-
-
-def rotvec_to_quat_xyzw(rotvec):
-    """An axis-angle vector to an xyzw quaternion. w keeps its sign, so a rotation past pi is
-    reported past pi."""
-    rotvec = np.asarray(rotvec, dtype=np.float64)
-    angle = float(np.linalg.norm(rotvec))
-    if angle < 1e-12:
-        return np.array([0.0, 0.0, 0.0, 1.0])
-    return np.append(np.sin(angle / 2) * rotvec / angle, np.cos(angle / 2))
-
-
-def quat_multiply(a, b):
-    """The Hamilton product a * b of two xyzw quaternions: rotate by b, then by a."""
-    (ax, ay, az, aw), (bx, by, bz, bw) = a, b
-    return np.array(
-        [
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-            aw * bw - ax * bx - ay * by - az * bz,
-        ]
-    )
-
-
-def to_world_model_actions(actions):
-    """LIBERO's 7-D commands to the world model's 10-D ones: [dpos, rot6d, gripper].
-
-    rot6d is the rotation matrix's first two columns. The gripper is 1 for open and 0 for closed.
-    """
-    out = np.empty((len(actions), 10), dtype=np.float32)
-    for i, action in enumerate(actions):
-        rot = rotvec_to_matrix(action[3:6])
-        out[i, :3] = action[:3]
-        out[i, 3:9] = rot[:, :2].T.reshape(6)
-        out[i, 9] = 0.0 if action[6] > 0 else 1.0
-    return out
-
-
 class WorldModelEnv:
     """One LIBERO-10 task: real start frames, world-model dynamics, no simulator."""
 
@@ -92,7 +45,7 @@ class WorldModelEnv:
                 "instruction": spaces.Text(max_length=256),
             }
         )
-        self.action_space = spaces.Box(-1.0, 1.0, (7,), "float32")
+        self.action_space = spaces.Box(-1.0, 1.0, (10,), "float32")
 
     def reset(self, *, seed=None, options=None):
         trial = rlmesh.trial_index(options) or 0
@@ -100,7 +53,8 @@ class WorldModelEnv:
         self.frames = self.shown = (agentview, wrist)
         self.playback = []
         self.pos = state[:3].astype(np.float64)
-        self.quat = rotvec_to_quat_xyzw(state[3:6])
+        # From the dataset's rotation vector, so a start past pi keeps its sign.
+        self.orientation = adapt.convert_rotation(state[3:6], "axis_angle", "quat_xyzw")
         self.gripper = state[6:8].astype(np.float64)
         self.seed = 0 if seed is None else int(seed)
         self.pending, self.steps, self.chunks = [], 0, 0
@@ -115,20 +69,27 @@ class WorldModelEnv:
         return self.show()
 
     def push(self, action):
-        """Take one action; return the 10-D chunk once 16 are in, for the world model to run."""
-        action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
+        """Take one action; return the chunk once 16 are in, for the world model to run."""
+        action = np.array(action, dtype=np.float32)
+        # The world model trained on a gripper of 1 for open and 0 for closed.
+        action[9] = 0.0 if action[9] > 0 else 1.0
         self.pending.append(action)
         # shortcut: the world model predicts pixels only, so proprio is dead-reckoned from the
         # commands; read it from the predicted frames if a policy leans on it.
         self.pos = self.pos + POS_SCALE * action[:3]
-        quat = quat_multiply(rotvec_to_quat_xyzw(ROT_SCALE * action[3:6]), self.quat)
-        self.quat = quat / np.linalg.norm(quat)
-        self.gripper = GRIPPER_CLOSED if action[6] > 0 else GRIPPER_OPEN
+        turn = ROT_SCALE * adapt.convert_rotation(action[3:9], "rot6d", "axis_angle")
+        rotation = adapt.convert_rotation(turn, "axis_angle", "matrix") @ adapt.convert_rotation(
+            self.orientation, "quat_xyzw", "matrix"
+        )
+        self.orientation = adapt.convert_rotation(
+            rotation, "matrix", "quat_xyzw", reference=self.orientation
+        )
+        self.gripper = GRIPPER_OPEN if action[9] else GRIPPER_CLOSED
         self.steps += 1
         if len(self.pending) < CHUNK:
             return None
         # Clear first, so a failed call cannot leave the buffer past CHUNK for good.
-        actions, self.pending = to_world_model_actions(self.pending), []
+        actions, self.pending = np.stack(self.pending), []
         return actions
 
     def land(self, agentview, wrist):
@@ -158,7 +119,7 @@ class WorldModelEnv:
             "agentview_image": self.frames[0],
             "robot0_eye_in_hand_image": self.frames[1],
             "robot0_eef_pos": self.pos.astype(np.float32),
-            "robot0_eef_quat": self.quat.astype(np.float32),
+            "robot0_eef_quat": self.orientation.astype(np.float32),
             "robot0_gripper_qpos": self.gripper.astype(np.float32),
             "instruction": self.instruction,
         }
@@ -208,7 +169,7 @@ class WorldModelLibero(rlmesh.EnvFactory):
         },
         action=adapt.Action(
             adapt.Actuator(adapt.ACTION_DELTA_POS, dim=3),
-            adapt.Actuator(adapt.ACTION_DELTA_ROT, dim=3, encoding="axis_angle"),
+            adapt.Actuator(adapt.ACTION_DELTA_ROT, dim=6, encoding="rot6d"),
             adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, range=(-1.0, 1.0)),
             clip=(-1.0, 1.0),
         ),

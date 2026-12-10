@@ -67,9 +67,11 @@ A start with a file missing fails with an error that names each one.
 
 ## The RLMesh part
 
-The env keeps LIBERO's observation keys and tags, so a model's adapter resolves exactly as it does
-against the simulator. Only the images differ: the start frames are stored upright, so their tags
-drop `upside_down` ([`world_model_env.py`](world_model_env.py)):
+The environment declares the position and rotation the world model was trained on, a position delta
+and a rotation delta in `rot6d`, with LIBERO's gripper command. Each model's adapter converts the
+model's own output to them, so the environment has no rotation code for a LIBERO model's 7-D
+command. The observations keep LIBERO's keys and tags. Only the images differ: the start frames are
+stored upright, so their tags drop `upside_down` ([`world_model_env.py`](world_model_env.py)):
 
 ```python
 class WorldModelLibero(rlmesh.EnvFactory):
@@ -82,7 +84,7 @@ class WorldModelLibero(rlmesh.EnvFactory):
         },
         action=adapt.Action(
             adapt.Actuator(adapt.ACTION_DELTA_POS, dim=3),
-            adapt.Actuator(adapt.ACTION_DELTA_ROT, dim=3, encoding="axis_angle"),
+            adapt.Actuator(adapt.ACTION_DELTA_ROT, dim=6, encoding="rot6d"),
             adapt.Actuator(adapt.ACTION_GRIPPER, dim=1, range=(-1.0, 1.0)),
             clip=(-1.0, 1.0),
         ),
@@ -90,6 +92,11 @@ class WorldModelLibero(rlmesh.EnvFactory):
     reset_options = ("trial_index",)
     requires_episode_cap = True
 ```
+
+The gripper stays LIBERO's command, -1 for open to 1 for closed, because every LIBERO model's
+adapter already converts to it whichever way the model's own gripper runs. The world model trained
+on 1 for open and 0 for closed, so `push()` writes that from the command's sign. A command of 0 or
+below opens.
 
 `rlmesh.toml` names the gym id `libero`, so RLMesh Managed pairs the environment with every model
 that declares LIBERO. It takes the settings those models bind on `libero`:
@@ -107,22 +114,23 @@ it was trained on:
 
 ```python
 def push(self, action):
-    """Take one action; return the 10-D chunk once 16 are in, for the world model to run."""
-    action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
+    """Take one action; return the chunk once 16 are in, for the world model to run."""
+    action = np.array(action, dtype=np.float32)
+    # The world model trained on a gripper of 1 for open and 0 for closed.
+    action[9] = 0.0 if action[9] > 0 else 1.0
     self.pending.append(action)
     ...
     if len(self.pending) < CHUNK:
         return None
     # Clear first, so a failed call cannot leave the buffer past CHUNK for good.
-    actions, self.pending = to_world_model_actions(self.pending), []
+    actions, self.pending = np.stack(self.pending), []
     return actions
 ```
 
 `maxActionChunk: 16` in the request makes the policy re-plan on the same beat, so it only looks at
 frames the world model has just generated. [`cosmos_world_model.py`](cosmos_world_model.py) builds
-the forward-dynamics batch: both cameras side by side, the 7-D LIBERO actions as the 10-D
-`[dpos, rot6d, gripper]` the checkpoint was trained on, normalized with its quantiles. The gripper
-is 1 for open and 0 for closed, as in training.
+the forward-dynamics batch: both cameras side by side, and the 16 actions normalized with the
+checkpoint's quantiles.
 
 ## Needs
 
