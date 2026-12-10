@@ -11,6 +11,7 @@ dev = [
   "mcap==1.6.0",
   "pillow",
   "pytest",
+  "scipy==1.17.1",
   "ruff",
 ]
 
