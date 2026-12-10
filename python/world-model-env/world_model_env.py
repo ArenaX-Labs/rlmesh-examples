@@ -12,7 +12,6 @@ import numpy as np
 import rlmesh
 import rlmesh.adapters as adapt
 import rlmesh.spaces as spaces
-from scipy.spatial.transform import Rotation
 
 # The world model predicts 16 frames (0.8 s at 20 fps) per call, conditioned on 16 actions.
 CHUNK = 16
@@ -54,7 +53,8 @@ class WorldModelEnv:
         self.frames = self.shown = (agentview, wrist)
         self.playback = []
         self.pos = state[:3].astype(np.float64)
-        self.rotation = Rotation.from_rotvec(state[3:6].astype(np.float64))
+        # From the dataset's rotation vector, so a start past pi keeps its sign.
+        self.orientation = adapt.convert_rotation(state[3:6], "axis_angle", "quat_xyzw")
         self.gripper = state[6:8].astype(np.float64)
         self.seed = 0 if seed is None else int(seed)
         self.pending, self.steps, self.chunks = [], 0, 0
@@ -77,8 +77,13 @@ class WorldModelEnv:
         # shortcut: the world model predicts pixels only, so proprio is dead-reckoned from the
         # commands; read it from the predicted frames if a policy leans on it.
         self.pos = self.pos + POS_SCALE * action[:3]
-        turn, _ = Rotation.align_vectors(action[3:9].reshape(2, 3), np.eye(3)[:2])
-        self.rotation = Rotation.from_rotvec(ROT_SCALE * turn.as_rotvec()) * self.rotation
+        turn = ROT_SCALE * adapt.convert_rotation(action[3:9], "rot6d", "axis_angle")
+        rotation = adapt.convert_rotation(turn, "axis_angle", "matrix") @ adapt.convert_rotation(
+            self.orientation, "quat_xyzw", "matrix"
+        )
+        self.orientation = adapt.convert_rotation(
+            rotation, "matrix", "quat_xyzw", reference=self.orientation
+        )
         self.gripper = GRIPPER_OPEN if action[9] else GRIPPER_CLOSED
         self.steps += 1
         if len(self.pending) < CHUNK:
@@ -114,7 +119,7 @@ class WorldModelEnv:
             "agentview_image": self.frames[0],
             "robot0_eye_in_hand_image": self.frames[1],
             "robot0_eef_pos": self.pos.astype(np.float32),
-            "robot0_eef_quat": self.rotation.as_quat(canonical=False).astype(np.float32),
+            "robot0_eef_quat": self.orientation.astype(np.float32),
             "robot0_gripper_qpos": self.gripper.astype(np.float32),
             "instruction": self.instruction,
         }

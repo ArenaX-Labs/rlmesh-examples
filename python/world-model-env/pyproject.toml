@@ -2,9 +2,8 @@
 name = "world-model-env"
 version = "0.0.0"
 requires-python = ">=3.11"
-# The image installs cosmos-framework itself, scipy included. The host needs the CLI to submit
-# request.json, and scipy to run `rlmesh describe`.
-dependencies = ["rlmesh[numpy]==0.2.0a5", "scipy==1.17.1"]
+# The image installs cosmos-framework itself; the host needs only the CLI to submit request.json.
+dependencies = ["rlmesh[numpy]==0.2.0a5"]
 
 [tool.uv]
 package = false
